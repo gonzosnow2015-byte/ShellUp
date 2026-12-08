@@ -32,10 +32,13 @@ export const DRIP_DURATION = {
 } as const;
 const NOTE_MAX = 140;
 const LIST_CAP = 400;
-const READ_CHUNK = 20;
+const READ_CHUNK = 50;
 
-function newestIds(total: number): number[] {
-  const start = Math.max(0, total - LIST_CAP);
+/** Options for the fast path: read only the newest N cards (used right after a create). */
+export type ReadOpts = { newest?: number };
+
+function newestIds(total: number, cap: number = LIST_CAP): number[] {
+  const start = Math.max(0, total - Math.min(cap, LIST_CAP));
   const ids = Array.from({ length: total - start }, (_, i) => start + i);
   ids.reverse();
   return ids;
@@ -168,6 +171,9 @@ const erc20Abi = [
 export const publicClient = createPublicClient({
   chain: monad,
   transport: http("https://rpc.monad.xyz", { timeout: 12_000 }),
+  // viem's default splits a multicall into a new eth_call every 1 KB of calldata, so one board
+  // read fired dozens of parallel requests and the public RPC answered 429. One call per chunk now.
+  batch: { multicall: { batchSize: 200_000, wait: 8 } },
 });
 
 export type ShellRow = {
@@ -639,7 +645,7 @@ export async function readShellCount(shells: Address): Promise<number> {
   return Number.isFinite(total) && total > 0 ? total : 0;
 }
 
-export async function readShells(shells: Address, onBatch?: (rows: ShellRow[]) => void): Promise<ShellRow[]> {
+export async function readShells(shells: Address, onBatch?: (rows: ShellRow[]) => void, opts: ReadOpts = {}): Promise<ShellRow[]> {
   const count = await publicClient.readContract({
     address: shells,
     abi: shellsAbi,
@@ -647,9 +653,8 @@ export async function readShells(shells: Address, onBatch?: (rows: ShellRow[]) =
   });
   const total = Number(count);
   if (!Number.isFinite(total) || total <= 0) return [];
-  const ids = newestIds(total);
-  const claimsP = claimTimes(shells, SHELL_CLAIMED_TOPIC);
-  const createdP = claimTimes(shells, SHELL_CREATED_TOPIC);
+  const ids = newestIds(total, opts.newest);
+  const stampsP = Promise.all([claimTimes(shells, SHELL_CLAIMED_TOPIC), claimTimes(shells, SHELL_CREATED_TOPIC)]);
   const acc: ShellRow[] = [];
   for (let i = 0; i < ids.length; i += READ_CHUNK) {
     const chunk = ids.slice(i, i + READ_CHUNK);
@@ -697,12 +702,13 @@ export async function readShells(shells: Address, onBatch?: (rows: ShellRow[]) =
       // The newest cards are already up. Symbols can fill on the next read.
     }
   }
-  const [claims, created] = await Promise.all([claimsP, createdP]);
-  for (const row of acc) {
-    row.claimedAt = claims.get(row.id) ?? null;
-    row.createdAt = created.get(row.id) ?? null;
-  }
-  onBatch?.(acc.slice());
+  await stampLater(stampsP, ([claims, created]) => {
+    for (const row of acc) {
+      row.claimedAt = claims.get(row.id) ?? row.claimedAt;
+      row.createdAt = created.get(row.id) ?? row.createdAt;
+    }
+    onBatch?.(acc.map((row) => ({ ...row })));
+  });
   return acc;
 }
 
@@ -980,7 +986,7 @@ export type QuietBox = {
   decimals: number;
 };
 
-export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void): Promise<QuietBox[]> {
+export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void, opts: ReadOpts = {}): Promise<QuietBox[]> {
   const count = await publicClient.readContract({
     address: QUIET,
     abi: quietAbi,
@@ -988,13 +994,13 @@ export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void): Prom
   });
   const total = Number(count);
   if (!Number.isFinite(total) || total <= 0) return [];
-  const ids = newestIds(total);
+  const ids = newestIds(total, opts.newest);
   const extraP = Promise.all([cancelledQuietIds(), claimTimes(QUIET, QUIET_CLAIMED_TOPIC), claimTimes(QUIET, BOX_CREATED_TOPIC)]);
   const acc: QuietBox[] = [];
   for (let i = 0; i < ids.length; i += READ_CHUNK) {
     const chunk = ids.slice(i, i + READ_CHUNK);
-    const rows = await publicClient.multicall({
-      allowFailure: false,
+    const settled = await publicClient.multicall({
+      allowFailure: true,
       contracts: chunk.map((id) => ({
         address: QUIET,
         abi: quietAbi,
@@ -1002,13 +1008,16 @@ export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void): Prom
         args: [BigInt(id)] as const,
       })),
     });
+    // A failed entry is skipped, never fatal: the merge store keeps whatever it already has.
+    const rows = settled.map((entry) => (entry.status === "success" ? entry.result : null));
     const unique = new Set<string>();
     for (const row of rows) {
-      if (row[0] !== NATIVE) unique.add(row[0].toLowerCase());
+      if (row && row[0] !== NATIVE) unique.add(row[0].toLowerCase());
     }
     const from = acc.length;
     chunk.forEach((id, index) => {
       const row = rows[index];
+      if (!row) return;
       const token = row[0];
       const meta = knownMeta(token);
       acc.push({
@@ -1038,13 +1047,14 @@ export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void): Prom
       // The newest cards are already up. Symbols can fill on the next read.
     }
   }
-  const [cancelled, claims, created] = await extraP;
-  for (const row of acc) {
-    row.cancelled = cancelled.has(row.id);
-    row.claimedAt = claims.get(row.id) ?? null;
-    row.createdAt = created.get(row.id) ?? null;
-  }
-  onBatch?.(acc.slice());
+  await stampLater(extraP, ([cancelled, claims, created]) => {
+    for (const row of acc) {
+      row.cancelled = row.cancelled || cancelled.has(row.id);
+      row.claimedAt = claims.get(row.id) ?? row.claimedAt;
+      row.createdAt = created.get(row.id) ?? row.createdAt;
+    }
+    onBatch?.(acc.map((row) => ({ ...row })));
+  });
   return acc;
 }
 
@@ -1062,40 +1072,52 @@ const DRIP_CLAIMED_TOPIC =
   "0x4ec90e965519d92681267467f775ada5bd214aa92c0dc93d90a5e880ce9ed026" as const;
 const blockClaimedAt = new Map<string, number>();
 
-async function claimTimes(address: Address, topic: `0x${string}`): Promise<Map<number, number>> {
-  const times = new Map<number, number>();
-  const client = createPublicClient({ chain: monad, transport: http("https://rpc1.monad.xyz", { timeout: 20_000 }) });
-  let latest: bigint;
-  try {
-    latest = await client.getBlockNumber();
-  } catch {
-    return times;
+// Log reads are only decoration (card dates and the cancelled flag). The public Monad RPC caps
+// eth_getLogs at a small block range, so a wide scan can fail or hang. They must never hold up the
+// cards: one try, a short timeout, a back-off after a failure, and the last good answer is reused.
+const LOG_TIMEOUT = 6_000;
+const LOG_BACKOFF = 5 * 60_000;
+const logFailedAt = new Map<string, number>();
+const logTimes = new Map<string, Map<number, number>>();
+let logCancelled = new Set<number>();
+
+/** Waits briefly for the log decoration, otherwise applies it later when it lands. Never throws. */
+async function stampLater<T>(promise: Promise<T>, apply: (value: T) => void, waitMs = 1_200): Promise<void> {
+  const quick = await Promise.race([promise, new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs))]).catch(() => null);
+  if (quick) {
+    apply(quick);
+    return;
   }
-  const from = latest > 5_000_000n ? latest - 5_000_000n : 0n;
+  void promise.then(apply).catch(() => {});
+}
+
+async function claimTimes(address: Address, topic: `0x${string}`): Promise<Map<number, number>> {
+  const cacheKey = `${address.toLowerCase()}:${topic}`;
+  const last = logTimes.get(cacheKey) ?? new Map<number, number>();
+  const failed = logFailedAt.get(cacheKey);
+  if (failed && Date.now() - failed < LOG_BACKOFF) return last;
+  const times = new Map<number, number>(last);
+  const client = createPublicClient({ chain: monad, transport: http("https://rpc1.monad.xyz", { timeout: LOG_TIMEOUT, retryCount: 0 }) });
   let logs: { topics: readonly `0x${string}`[]; blockNumber: `0x${string}` | null }[] = [];
   try {
+    const latest = await client.getBlockNumber();
+    const from = latest > 5_000_000n ? latest - 5_000_000n : 0n;
     logs = await client.request({
       method: "eth_getLogs",
-      params: [
-        {
-          address,
-          fromBlock: `0x${from.toString(16)}`,
-          toBlock: `0x${latest.toString(16)}`,
-          topics: [topic],
-        },
-      ],
+      params: [{ address, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${latest.toString(16)}`, topics: [topic] }],
     });
   } catch {
-    return times;
+    logFailedAt.set(cacheKey, Date.now());
+    return last;
   }
-  const missing = [...new Set(logs.map((log) => log.blockNumber).filter((bn): bn is `0x${string}` => !!bn && !blockClaimedAt.has(bn)))];
+  const missing = [...new Set(logs.map((log) => log.blockNumber).filter((bn): bn is `0x${string}` => !!bn && !blockClaimedAt.has(bn)))].slice(0, 60);
   await Promise.all(
     missing.map(async (bn) => {
       try {
         const block = await client.getBlock({ blockNumber: BigInt(bn) });
         blockClaimedAt.set(bn, Number(block.timestamp));
       } catch {
-        // No time for this block. Those cards stay at the bottom of Claimed.
+        // No time for this block. Those cards keep their place by id.
       }
     }),
   );
@@ -1109,37 +1131,26 @@ async function claimTimes(address: Address, topic: `0x${string}`): Promise<Map<n
     const prev = times.get(id);
     if (prev == null || at > prev) times.set(id, at);
   }
+  logTimes.set(cacheKey, times);
   return times;
 }
 
 async function cancelledQuietIds(): Promise<Set<number>> {
-  const ids = new Set<number>();
-  const latest = await publicClient.getBlockNumber();
-  const fromBlock = latest > 400_000n ? latest - 400_000n : 0n;
-  const read = async (url?: string) => {
-    const client = url ? createPublicClient({ chain: monad, transport: http(url) }) : publicClient;
-    const result = await client.request({
-      method: "eth_getLogs",
-      params: [
-        {
-          address: QUIET,
-          fromBlock: `0x${fromBlock.toString(16)}`,
-          toBlock: `0x${latest.toString(16)}`,
-          topics: [CANCELLED_TOPIC],
-        },
-      ],
-    });
-    return result;
-  };
-  let logs: Awaited<ReturnType<typeof read>> = [];
+  const failed = logFailedAt.get("quiet-cancelled");
+  if (failed && Date.now() - failed < LOG_BACKOFF) return logCancelled;
+  const ids = new Set<number>(logCancelled);
+  const client = createPublicClient({ chain: monad, transport: http("https://rpc1.monad.xyz", { timeout: LOG_TIMEOUT, retryCount: 0 }) });
+  let logs: { topics: readonly `0x${string}`[] }[] = [];
   try {
-    logs = await read();
+    const latest = await client.getBlockNumber();
+    const fromBlock = latest > 400_000n ? latest - 400_000n : 0n;
+    logs = await client.request({
+      method: "eth_getLogs",
+      params: [{ address: QUIET, fromBlock: `0x${fromBlock.toString(16)}`, toBlock: `0x${latest.toString(16)}`, topics: [CANCELLED_TOPIC] }],
+    });
   } catch {
-    try {
-      logs = await read("https://rpc1.monad.xyz");
-    } catch {
-      logs = [];
-    }
+    logFailedAt.set("quiet-cancelled", Date.now());
+    return logCancelled;
   }
   for (const log of logs) {
     if (log.topics[0]?.toLowerCase() !== CANCELLED_TOPIC) continue;
@@ -1148,6 +1159,7 @@ async function cancelledQuietIds(): Promise<Set<number>> {
     const id = Number(BigInt(topic));
     if (Number.isInteger(id)) ids.add(id);
   }
+  logCancelled = ids;
   return ids;
 }
 
@@ -1339,23 +1351,21 @@ export type DripBox = {
   decimals: number;
 };
 
-async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => void, prior: DripBox[] = []): Promise<DripBox[]> {
+async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => void, opts: ReadOpts = {}): Promise<DripBox[]> {
   const count = await publicClient.readContract({
     address: home,
     abi: dripAbi,
     functionName: "boxCount",
   });
   const total = Number(count);
-  if (!Number.isFinite(total) || total <= 0) return prior;
-  const ids = newestIds(total);
-  const claimsP = claimTimes(home, DRIP_CLAIMED_TOPIC);
-  const createdP = claimTimes(home, BOX_CREATED_TOPIC);
-  const acc = prior.slice();
+  if (!Number.isFinite(total) || total <= 0) return [];
+  const ids = newestIds(total, opts.newest);
+  const stampsP = Promise.all([claimTimes(home, DRIP_CLAIMED_TOPIC), claimTimes(home, BOX_CREATED_TOPIC)]);
   const mine: DripBox[] = [];
   for (let i = 0; i < ids.length; i += READ_CHUNK) {
     const chunk = ids.slice(i, i + READ_CHUNK);
-    const rows = await publicClient.multicall({
-      allowFailure: false,
+    const settled = await publicClient.multicall({
+      allowFailure: true,
       contracts: chunk.map((id) => ({
         address: home,
         abi: dripAbi,
@@ -1363,13 +1373,16 @@ async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => vo
         args: [BigInt(id)] as const,
       })),
     });
+    // A failed entry is skipped, never fatal: the merge store keeps whatever it already has.
+    const rows = settled.map((entry) => (entry.status === "success" ? entry.result : null));
     const unique = new Set<string>();
     for (const row of rows) {
-      if (row[0] !== NATIVE) unique.add(row[0].toLowerCase());
+      if (row && row[0] !== NATIVE) unique.add(row[0].toLowerCase());
     }
     const from = mine.length;
     chunk.forEach((id, index) => {
       const row = rows[index];
+      if (!row) return;
       const token = row[0];
       const meta = knownMeta(token);
       const nums = [row[3], row[4], row[5], row[6], row[7], row[8]];
@@ -1394,38 +1407,33 @@ async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => vo
         decimals: meta.decimals,
       });
     });
-    onBatch?.(acc.concat(mine));
+    onBatch?.(mine.slice());
     try {
       await fillTokenMetas([...unique]);
       applyCachedMeta(mine.slice(from));
-      onBatch?.(acc.concat(mine));
+      onBatch?.(mine.slice());
     } catch {
       // The newest cards are already up. Symbols can fill on the next read.
     }
   }
-  const [claims, created] = await Promise.all([claimsP, createdP]);
-  for (const row of mine) {
-    row.claimedAt = claims.get(row.id) ?? null;
-    row.createdAt = created.get(row.id) ?? null;
-  }
-  const rows = acc.concat(mine);
-  onBatch?.(rows.slice());
-  return rows;
+  await stampLater(stampsP, ([claims, created]) => {
+    for (const row of mine) {
+      row.claimedAt = claims.get(row.id) ?? row.claimedAt;
+      row.createdAt = created.get(row.id) ?? row.createdAt;
+    }
+    onBatch?.(mine.map((row) => ({ ...row })));
+  });
+  return mine;
 }
 
-export async function readDripBoxes(onBatch?: (rows: DripBox[]) => void): Promise<DripBox[]> {
-  let acc: DripBox[] = [];
-  try {
-    acc = await readDripContract(DRIP, onBatch);
-  } catch {
-    acc = [];
-  }
-  try {
-    acc = await readDripContract(DRIP_NEXT, onBatch, acc);
-  } catch {
-    onBatch?.(acc.slice());
-  }
-  return acc;
+/** Both drip contracts are read at the same time (they used to be read one after the other). */
+export async function readDripBoxes(onBatch?: (rows: DripBox[]) => void, opts: ReadOpts = {}): Promise<DripBox[]> {
+  const settled = await Promise.allSettled([
+    readDripContract(DRIP, onBatch, opts),
+    readDripContract(DRIP_NEXT, onBatch, opts),
+  ]);
+  if (settled.every((one) => one.status === "rejected")) throw new Error("Could not read drip locks.");
+  return settled.flatMap((one) => (one.status === "fulfilled" ? one.value : []));
 }
 
 export async function createDrip(args: {
@@ -1608,20 +1616,20 @@ export type PotBox = {
   decimals: number;
 };
 
-async function readPotContract(home: Address, onBatch?: (rows: PotBox[]) => void, prior: PotBox[] = []): Promise<PotBox[]> {
+async function readPotContract(home: Address, onBatch?: (rows: PotBox[]) => void, opts: ReadOpts = {}): Promise<PotBox[]> {
   const count = await publicClient.readContract({
     address: home,
     abi: potAbi,
     functionName: "potCount",
   });
   const total = Number(count);
-  if (!Number.isFinite(total) || total <= 0) return prior;
-  const ids = newestIds(total);
-  const acc = prior.slice();
+  if (!Number.isFinite(total) || total <= 0) return [];
+  const ids = newestIds(total, opts.newest);
+  const acc: PotBox[] = [];
   for (let i = 0; i < ids.length; i += READ_CHUNK) {
     const chunk = ids.slice(i, i + READ_CHUNK);
-    const rows = await publicClient.multicall({
-      allowFailure: false,
+    const settled = await publicClient.multicall({
+      allowFailure: true,
       contracts: chunk.flatMap((id) => [
         {
           address: home,
@@ -1637,13 +1645,15 @@ async function readPotContract(home: Address, onBatch?: (rows: PotBox[]) => void
         },
       ]),
     });
+    const rows = settled.map((entry) => (entry.status === "success" ? entry.result : null));
     const unique = new Set<string>();
     for (let n = 0; n < chunk.length; n++) {
-      const token = (rows[n * 2] as { token: Address }).token;
-      if (token !== NATIVE) unique.add(token.toLowerCase());
+      const token = (rows[n * 2] as { token: Address } | null)?.token;
+      if (token && token !== NATIVE) unique.add(token.toLowerCase());
     }
     const from = acc.length;
     chunk.forEach((id, index) => {
+      if (rows[index * 2] == null || rows[index * 2 + 1] == null) return;
       const row = rows[index * 2] as {
         token: Address;
         sender: Address;
@@ -1686,19 +1696,10 @@ async function readPotContract(home: Address, onBatch?: (rows: PotBox[]) => void
   return acc;
 }
 
-export async function readPots(onBatch?: (rows: PotBox[]) => void): Promise<PotBox[]> {
-  let acc: PotBox[] = [];
-  try {
-    acc = await readPotContract(POT, onBatch);
-  } catch {
-    acc = [];
-  }
-  try {
-    acc = await readPotContract(POT_NEXT, onBatch, acc);
-  } catch {
-    onBatch?.(acc.slice());
-  }
-  return acc;
+export async function readPots(onBatch?: (rows: PotBox[]) => void, opts: ReadOpts = {}): Promise<PotBox[]> {
+  const settled = await Promise.allSettled([readPotContract(POT, onBatch, opts), readPotContract(POT_NEXT, onBatch, opts)]);
+  if (settled.every((one) => one.status === "rejected")) throw new Error("Could not read steady locks.");
+  return settled.flatMap((one) => (one.status === "fulfilled" ? one.value : []));
 }
 
 export async function createPot(args: {

@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { MonchelEntry } from "@/monchel-entry";
 import { listWalletNfts, nftCardImages, nftPictureData, resolveNftOffer, revealNftImages, type WalletNft } from "@/lib/wallet-nfts";
 import { useEffect, useRef, useState } from "react";
+import { loadBoard, saveBoard, singleFlight, upsertRows } from "@/lib/board-store";
 import {
   asAddress,
   claimShell,
@@ -433,90 +434,19 @@ function isDateInherit(note: string): boolean {
   return text.startsWith(INHERIT_MARK) || shellTitle(note).startsWith(INHERIT_MARK);
 }
 
-function mergeFresh(prev: ShellRow[], rows: ShellRow[]): ShellRow[] {
-  const prior = new Map(prev.map((row) => [row.id, row]));
-  const merged = rows.map((row) => {
-    if (row.createdAt != null) return row;
-    const old = prior.get(row.id);
-    return old?.createdAt != null ? { ...row, createdAt: old.createdAt } : row;
-  });
-  const ids = new Set(merged.map((row) => row.id));
-  const maxId = merged.reduce((max, row) => (row.id > max ? row.id : max), -1);
-  const kept = prev.filter((row) => row.id > maxId && !ids.has(row.id));
-  return kept.length ? [...kept, ...merged] : merged;
+// One rule for every board list: upsert by key, never replace. See src/lib/board-store.ts.
+const byId = <T extends { id: number }>(row: T): string => String(row.id);
+
+function lockById<T extends { id: number }>(prev: T[], rows: T[]): T[] {
+  return upsertRows(prev, rows, byId);
 }
 
-function keepLoaded<T extends { id: number }>(prev: T[], rows: T[]): T[] {
-  const map = new Map(prev.map((row) => [row.id, row]));
-  for (const row of rows) map.set(row.id, row);
-  return [...map.values()].sort((a, b) => b.id - a.id);
+function patchById<T extends { id: number }>(prev: T[], rows: T[], _id: number): T[] {
+  return upsertRows(prev, rows, byId);
 }
 
 function keepDeals(prev: NftDeal[], rows: NftDeal[]): NftDeal[] {
-  const prior = new Map(prev.map((row) => [row.id, row]));
-  return keepLoaded(prev, rows).map((row) => {
-    const old = prior.get(row.id);
-    if (old?.sold && !row.sold) return { ...row, sold: true };
-    if (old?.cancelled && !row.cancelled) return { ...row, cancelled: true };
-    return row;
-  });
-}
-
-function paintRow<T extends { id: number }>(row: T, next: T): T {
-  const prev = row as T & { createdAt?: number | null; claimedAt?: number | null; symbol?: string; decimals?: number; name?: string };
-  const inc = next as typeof prev;
-  let createdAt = prev.createdAt;
-  let claimedAt = prev.claimedAt;
-  let symbol = prev.symbol;
-  let decimals = prev.decimals;
-  let name = prev.name;
-  let changed = false;
-  if (createdAt == null && inc.createdAt != null) {
-    createdAt = inc.createdAt;
-    changed = true;
-  }
-  if (claimedAt == null && inc.claimedAt != null) {
-    claimedAt = inc.claimedAt;
-    changed = true;
-  }
-  if (typeof symbol === "string" && typeof inc.symbol === "string" && symbol.startsWith("0x") && !inc.symbol.startsWith("0x")) {
-    symbol = inc.symbol;
-    changed = true;
-  }
-  if (decimals === 18 && typeof inc.decimals === "number" && inc.decimals !== 18) {
-    decimals = inc.decimals;
-    changed = true;
-  }
-  if ((!name || name === "NFT") && inc.name && inc.name !== "NFT") {
-    name = inc.name;
-    changed = true;
-  }
-  if (!changed) return row;
-  return { ...row, createdAt, claimedAt, symbol, decimals, name };
-}
-
-function lockById<T extends { id: number }>(prev: T[], rows: T[]): T[] {
-  if (!rows.length) return prev;
-  const incoming = new Map(rows.map((row) => [row.id, row]));
-  let changed = false;
-  const kept = prev.map((row) => {
-    const next = incoming.get(row.id);
-    if (!next) return row;
-    const painted = paintRow(row, next);
-    if (painted !== row) changed = true;
-    return painted;
-  });
-  const seen = new Set(prev.map((row) => row.id));
-  const extra = rows.filter((row) => !seen.has(row.id));
-  if (!extra.length && !changed) return prev;
-  return [...extra, ...kept].sort((a, b) => b.id - a.id);
-}
-
-function patchById<T extends { id: number }>(prev: T[], rows: T[], id: number): T[] {
-  const fresh = rows.find((row) => row.id === id);
-  const locked = lockById(prev, rows);
-  if (!fresh) return locked;
-  return locked.map((row) => (row.id === id ? fresh : row));
+  return upsertRows(prev, rows, byId);
 }
 
 function dripKey(row: DripBox): string {
@@ -524,28 +454,11 @@ function dripKey(row: DripBox): string {
 }
 
 function lockDrips(prev: DripBox[], rows: DripBox[]): DripBox[] {
-  if (!rows.length) return prev;
-  const incoming = new Map(rows.map((row) => [dripKey(row), row]));
-  let changed = false;
-  const kept = prev.map((row) => {
-    const next = incoming.get(dripKey(row));
-    if (!next) return row;
-    const painted = paintRow(row, next);
-    if (painted !== row) changed = true;
-    return painted;
-  });
-  const seen = new Set(prev.map(dripKey));
-  const extra = rows.filter((row) => !seen.has(dripKey(row)));
-  if (!extra.length && !changed) return prev;
-  return [...extra, ...kept].sort((a, b) => b.id - a.id);
+  return upsertRows(prev, rows, dripKey);
 }
 
-function patchDrip(prev: DripBox[], rows: DripBox[], id: number, home: string): DripBox[] {
-  const key = `${home.toLowerCase()}:${id}`;
-  const fresh = rows.find((row) => dripKey(row) === key);
-  const locked = lockDrips(prev, rows);
-  if (!fresh) return locked;
-  return locked.map((row) => (dripKey(row) === key ? fresh : row));
+function patchDrip(prev: DripBox[], rows: DripBox[], _id: number, _home: string): DripBox[] {
+  return upsertRows(prev, rows, dripKey);
 }
 
 function potKey(row: PotBox): string {
@@ -553,28 +466,11 @@ function potKey(row: PotBox): string {
 }
 
 function lockPots(prev: PotBox[], rows: PotBox[]): PotBox[] {
-  if (!rows.length) return prev;
-  const incoming = new Map(rows.map((row) => [potKey(row), row]));
-  let changed = false;
-  const kept = prev.map((row) => {
-    const next = incoming.get(potKey(row));
-    if (!next) return row;
-    const painted = paintRow(row, next);
-    if (painted !== row) changed = true;
-    return painted;
-  });
-  const seen = new Set(prev.map(potKey));
-  const extra = rows.filter((row) => !seen.has(potKey(row)));
-  if (!extra.length && !changed) return prev;
-  return [...extra, ...kept].sort((a, b) => b.id - a.id);
+  return upsertRows(prev, rows, potKey);
 }
 
-function patchPot(prev: PotBox[], rows: PotBox[], id: number, home: string): PotBox[] {
-  const key = `${home.toLowerCase()}:${id}`;
-  const fresh = rows.find((row) => potKey(row) === key);
-  const locked = lockPots(prev, rows);
-  if (!fresh) return locked;
-  return locked.map((row) => (potKey(row) === key ? fresh : row));
+function patchPot(prev: PotBox[], rows: PotBox[], _id: number, _home: string): PotBox[] {
+  return upsertRows(prev, rows, potKey);
 }
 
 function arrivalAt(kind: string, id: number): number {
@@ -596,8 +492,13 @@ function arrivalAt(kind: string, id: number): number {
 
 function byShellAge(dir: "new" | "old") {
   const newest = dir === "new";
+  // A total order: cards with no known date form one block (by id) so a date arriving later for one
+  // card moves only that card. The old comparator mixed "by date" and "by id", which is not a
+  // consistent order and made the list reshuffle between refreshes.
   return (a: { at: number | null; id: number }, b: { at: number | null; id: number }) => {
-    if (a.at == null || b.at == null) return newest ? b.id - a.id : a.id - b.id;
+    if (a.at == null && b.at == null) return newest ? b.id - a.id : a.id - b.id;
+    if (a.at == null) return newest ? -1 : 1;
+    if (b.at == null) return newest ? 1 : -1;
     if (a.at !== b.at) return newest ? b.at - a.at : a.at - b.at;
     return newest ? b.id - a.id : a.id - b.id;
   };
@@ -690,9 +591,9 @@ function Home() {
   const [pageIn, setPageIn] = useState(false);
   const [shellsLoaded, setShellsLoaded] = useState(false);
   const [readingShells, setReadingShells] = useState(true);
-  const [, setQuietListReading] = useState(true);
-  const [, setDripListReading] = useState(true);
-  const [, setPotListReading] = useState(true);
+  const [quietListReading, setQuietListReading] = useState(true);
+  const [dripListReading, setDripListReading] = useState(true);
+  const [potListReading, setPotListReading] = useState(true);
   const [, setNftListReading] = useState(false);
   const [, setDealListReading] = useState(false);
   const [shellCount, setShellCount] = useState<number | null>(null);
@@ -847,7 +748,19 @@ function Home() {
     stopWatch.current?.();
     stopWatch.current = watchWallet(
       (next) => {
-        if (!dropped.current) rememberAccount(next);
+        if (dropped.current) return;
+        if (next) {
+          rememberAccount(next);
+          return;
+        }
+        // Wallets sometimes emit an empty account list for a moment while they switch or wake.
+        // Confirm before clearing, or "My Shells" empties and refills.
+        void new Promise((resolve) => window.setTimeout(resolve, 1500))
+          .then(() => currentAccount())
+          .then((confirmed) => {
+            if (!dropped.current) rememberAccount(confirmed);
+          })
+          .catch(() => {});
       },
       (next) => {
         if (!dropped.current) setChainId(next);
@@ -1503,6 +1416,40 @@ function Home() {
     return () => window.clearTimeout(timer);
   }, [account]);
 
+  // Instant landing: paint the last known boards from this browser, then let the background
+  // reads merge in whatever changed. Nothing here removes a card.
+  useEffect(() => {
+    const cachedShells = loadBoard<ShellRow>("shells");
+    if (cachedShells.length) {
+      setShells((prev) => lockById(prev, cachedShells));
+      setBoard("ready");
+    }
+    setQuietBoxes((prev) => lockById(prev, loadBoard<QuietBox>("quiet")));
+    setDrips((prev) => lockDrips(prev, loadBoard<DripBox>("drips")));
+    setPots((prev) => lockPots(prev, loadBoard<PotBox>("pots")));
+    setNftHolds((prev) => lockById(prev, loadBoard<NftHoldRow>("holds")));
+    setNftDeals((prev) => keepDeals(prev, loadBoard<NftDeal>("deals")));
+    const owners: Record<number, string> = {};
+    for (const entry of loadBoard<{ id: number; owner: string }>("owners")) owners[entry.id] = entry.owner;
+    setSealOwners((prev) => ({ ...owners, ...prev }));
+  }, []);
+
+  useEffect(() => saveBoard("shells", shells.slice(0, 400)), [shells]);
+  useEffect(() => saveBoard("quiet", quietBoxes.slice(0, 400)), [quietBoxes]);
+  useEffect(() => saveBoard("drips", drips.slice(0, 400)), [drips]);
+  useEffect(() => saveBoard("pots", pots.slice(0, 400)), [pots]);
+  useEffect(() => saveBoard("holds", nftHolds.slice(0, 400)), [nftHolds]);
+  useEffect(() => saveBoard("deals", nftDeals.slice(0, 400)), [nftDeals]);
+  useEffect(
+    () => saveBoard("owners", Object.entries(sealOwners).map(([id, owner]) => ({ id: Number(id), owner }))),
+    [sealOwners],
+  );
+
+  // The "Reading shells..." note ends as soon as every list has answered once (30s is only the cap).
+  useEffect(() => {
+    if (shellsLoaded && !quietListReading && !dripListReading && !potListReading) setReadingShells(false);
+  }, [account, shellsLoaded, quietListReading, dripListReading, potListReading]);
+
   useEffect(() => {
     const claimed = new Set(shells.filter((shell) => shell.claimed).map((shell) => shell.id));
     setEarlyIds((ids) => {
@@ -1523,7 +1470,7 @@ function Home() {
     let cancel = false;
     let first = true;
     let retry = 0;
-    const run = async () => {
+    const run = singleFlight(async () => {
       const gen = shellsGen.current;
       try {
         if (first) setBoard("loading");
@@ -1541,7 +1488,7 @@ function Home() {
       } finally {
         first = false;
       }
-    };
+    });
     void run();
     const timer = window.setInterval(() => void run(), 20000);
     return () => {
@@ -1554,10 +1501,10 @@ function Home() {
   useEffect(() => {
     let cancel = false;
     let first = true;
-    const run = async () => {
+    const run = singleFlight(async () => {
       try {
         const rows = await readQuietBoxes((batch) => {
-          if (!cancel && first) setQuietBoxes((prev) => lockById(prev, batch));
+          if (!cancel) setQuietBoxes((prev) => lockById(prev, batch));
         });
         if (!cancel) setQuietBoxes((prev) => lockById(prev, rows));
       } catch {
@@ -1568,7 +1515,7 @@ function Home() {
           first = false;
         }
       }
-    };
+    });
     void run();
     const timer = window.setInterval(() => void run(), 20000);
     return () => {
@@ -1580,10 +1527,10 @@ function Home() {
   useEffect(() => {
     let cancel = false;
     let first = true;
-    const run = async () => {
+    const run = singleFlight(async () => {
       try {
         const rows = await readDripBoxes((batch) => {
-          if (!cancel && first) setDrips((prev) => lockDrips(prev, batch));
+          if (!cancel) setDrips((prev) => lockDrips(prev, batch));
         });
         if (!cancel) setDrips((prev) => lockDrips(prev, rows));
       } catch {
@@ -1594,7 +1541,7 @@ function Home() {
           first = false;
         }
       }
-    };
+    });
     void run();
     const timer = window.setInterval(() => void run(), 20000);
     return () => {
@@ -1606,10 +1553,10 @@ function Home() {
   useEffect(() => {
     let cancel = false;
     let first = true;
-    const run = async () => {
+    const run = singleFlight(async () => {
       try {
         const rows = await readPots((batch) => {
-          if (!cancel && first) setPots((prev) => lockPots(prev, batch));
+          if (!cancel) setPots((prev) => lockPots(prev, batch));
         });
         if (!cancel) setPots((prev) => lockPots(prev, rows));
       } catch {
@@ -1620,7 +1567,7 @@ function Home() {
           first = false;
         }
       }
-    };
+    });
     void run();
     const timer = window.setInterval(() => void run(), 20000);
     return () => {
@@ -2017,7 +1964,8 @@ function Home() {
           note: stored,
           onStatus: setStatus,
         });
-        const quietRows = await readQuietBoxes();
+        // Fast path: only the newest cards, so the new lock lands in about a second.
+        const quietRows = await readQuietBoxes(undefined, { newest: 12 });
         setQuietBoxes((prev) => lockById(prev, quietRows));
       }
       setInheritAmount("");
@@ -2076,7 +2024,8 @@ function Home() {
         note: message,
         onStatus: setStatus,
       });
-      const rows = await readDripBoxes();
+      // Fast path: only the newest cards, so the new drip lock lands in about a second.
+      const rows = await readDripBoxes(undefined, { newest: 12 });
       setDrips((prev) => lockDrips(prev, rows));
       if (title) {
         const created = rows
@@ -2151,7 +2100,7 @@ function Home() {
         note: message,
         onStatus: setStatus,
       });
-      const potRows = await readPots();
+      const potRows = await readPots(undefined, { newest: 12 });
       setPots((prev) => lockPots(prev, potRows));
       setSteadyPot("");
       setSteadyNote("");

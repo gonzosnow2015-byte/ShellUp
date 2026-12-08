@@ -166,11 +166,13 @@ export default defineConfig(({ command, isPreview }) => ({
     // PWA head + ?install=1 tutorial page; runs before Start/Nitro.
     grokPwaPlugin(),
     tailwindcss(),
-    tanstackStart(),
+    // SHELLUP_SPA=1 builds a static single-page bundle for the free Cloudflare Pages preview. The
+    // production build (no env var) is unchanged.
+    tanstackStart(process.env.SHELLUP_SPA ? { spa: { enabled: true } } : undefined),
     ...(command === "build" || isPreview
       ? [
           nitro({
-            preset: "vercel",
+            preset: process.env.NITRO_PRESET || "vercel", // set NITRO_PRESET=cloudflare_pages for the Pages preview only
             // Auto-registers server/middleware/* (the PWA install page +
             // manifest + head-tag middleware). Nitro v3 defaults serverDir to
             // false, so removing this silently unwires /?install=1 on deploys.
