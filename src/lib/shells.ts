@@ -313,7 +313,11 @@ export function explain(err: unknown): string {
   if (/\bclaimed\b/i.test(msg)) return "Already claimed.";
   if (/\bsettled\b/i.test(msg)) return "Already settled.";
   if (/\blate\b/i.test(msg)) return "Too late.";
-  if (/\bsender\b/i.test(msg)) return "Only the sender can do that.";
+  if (/\binsufficient\b|\benough funds\b|\bbalance too low\b/i.test(msg)) return "Not enough MON for this.";
+  const senderReason = msg.replace(/\bsender:\s*0x[a-fA-F0-9]+\b/g, "");
+  if (/\bonly the sender\b/i.test(senderReason) || /(?:reason:\s*|reverted:\s*)["']?sender["']?(?:\s|$)/i.test(senderReason)) {
+    return "Only the sender can do that.";
+  }
   if (/\brecipient\b/i.test(msg)) return "Only the recipient can claim.";
   if (/\binterval\b/i.test(msg)) return "Pick 1, 2, or 3 hours.";
   if (/\bbalance\b/i.test(msg)) return "That token takes a fee on transfer. Shells only locks the exact amount.";
@@ -554,6 +558,48 @@ async function tokenMeta(token: Address): Promise<{ symbol: string; decimals: nu
   return meta;
 }
 
+function knownMeta(token: Address): { symbol: string; decimals: number } {
+  if (token.toLowerCase() === NATIVE) return { symbol: "MON", decimals: 18 };
+  if (token.toLowerCase() === MONCHEL.toLowerCase()) return { symbol: "$MONCHEL", decimals: 18 };
+  return metaCache.get(token.toLowerCase()) ?? { symbol: shortAddr(token), decimals: 18 };
+}
+
+async function fillTokenMetas(tokens: string[]): Promise<void> {
+  const need: Address[] = [];
+  for (const token of tokens) {
+    if (token === NATIVE || metaCache.has(token)) continue;
+    if (token === MONCHEL.toLowerCase()) {
+      metaCache.set(token, { symbol: "$MONCHEL", decimals: 18 });
+      continue;
+    }
+    need.push(getAddress(token));
+  }
+  if (!need.length) return;
+  const rows = await publicClient.multicall({
+    allowFailure: true,
+    contracts: need.flatMap((token) => [
+      { address: token, abi: erc20Abi, functionName: "decimals" as const },
+      { address: token, abi: erc20Abi, functionName: "symbol" as const },
+    ]),
+  });
+  need.forEach((token, index) => {
+    const dec = rows[index * 2];
+    const sym = rows[index * 2 + 1];
+    const raw = dec?.status === "success" ? dec.result : 18;
+    const decimals = typeof raw === "bigint" ? Number(raw) : typeof raw === "number" ? raw : 18;
+    const symbol = sym?.status === "success" && typeof sym.result === "string" && sym.result ? sym.result : shortAddr(token);
+    metaCache.set(token.toLowerCase(), { symbol, decimals });
+  });
+}
+
+function applyCachedMeta<T extends { token: Address; symbol: string; decimals: number }>(rows: T[]): void {
+  for (const row of rows) {
+    const meta = knownMeta(row.token);
+    row.symbol = meta.symbol;
+    row.decimals = meta.decimals;
+  }
+}
+
 export async function readPastedToken(token: Address): Promise<{ symbol: string; decimals: number }> {
   let decimals: number;
   let symbol: string;
@@ -608,7 +654,7 @@ export async function readShells(shells: Address, onBatch?: (rows: ShellRow[]) =
   for (let i = 0; i < ids.length; i += READ_CHUNK) {
     const chunk = ids.slice(i, i + READ_CHUNK);
     const rows = await publicClient.multicall({
-      allowFailure: false,
+      allowFailure: true,
       contracts: chunk.map((id) => ({
         address: shells,
         abi: shellsAbi,
@@ -617,30 +663,39 @@ export async function readShells(shells: Address, onBatch?: (rows: ShellRow[]) =
       })),
     });
     const unique = new Set<string>();
-    for (const row of rows) unique.add(row.token.toLowerCase());
-    await Promise.all([...unique].map((token) => tokenMeta(getAddress(token))));
+    for (const row of rows) {
+      if (row.status !== "success") continue;
+      unique.add(row.result.token.toLowerCase());
+    }
+    const from = acc.length;
     chunk.forEach((id, index) => {
       const row = rows[index];
-      const meta = metaCache.get(row.token.toLowerCase()) ?? {
-        symbol: shortAddr(row.token),
-        decimals: 18,
-      };
+      if (row.status !== "success") return;
+      const shell = row.result;
+      const meta = knownMeta(shell.token);
       acc.push({
         id,
-        token: row.token,
-        sender: row.sender,
-        recipient: row.recipient,
-        amount: row.amount,
-        unlockTime: Number(row.unlockTime),
-        claimed: row.claimed,
+        token: shell.token,
+        sender: shell.sender,
+        recipient: shell.recipient,
+        amount: shell.amount,
+        unlockTime: Number(shell.unlockTime),
+        claimed: shell.claimed,
         claimedAt: null,
         createdAt: null,
-        note: row.note,
+        note: shell.note,
         symbol: meta.symbol,
         decimals: meta.decimals,
       });
     });
     onBatch?.(acc.slice());
+    try {
+      await fillTokenMetas([...unique]);
+      applyCachedMeta(acc.slice(from));
+      onBatch?.(acc.slice());
+    } catch {
+      // The newest cards are already up. Symbols can fill on the next read.
+    }
   }
   const [claims, created] = await Promise.all([claimsP, createdP]);
   for (const row of acc) {
@@ -951,14 +1006,11 @@ export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void): Prom
     for (const row of rows) {
       if (row[0] !== NATIVE) unique.add(row[0].toLowerCase());
     }
-    await Promise.all([...unique].map((token) => tokenMeta(getAddress(token))));
+    const from = acc.length;
     chunk.forEach((id, index) => {
       const row = rows[index];
       const token = row[0];
-      const native = token === NATIVE;
-      const meta = native
-        ? { symbol: "MON", decimals: 18 }
-        : (metaCache.get(token.toLowerCase()) ?? { symbol: shortAddr(token), decimals: 18 });
+      const meta = knownMeta(token);
       acc.push({
         id,
         token,
@@ -978,6 +1030,13 @@ export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void): Prom
       });
     });
     onBatch?.(acc.slice());
+    try {
+      await fillTokenMetas([...unique]);
+      applyCachedMeta(acc.slice(from));
+      onBatch?.(acc.slice());
+    } catch {
+      // The newest cards are already up. Symbols can fill on the next read.
+    }
   }
   const [cancelled, claims, created] = await extraP;
   for (const row of acc) {
@@ -1308,14 +1367,11 @@ async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => vo
     for (const row of rows) {
       if (row[0] !== NATIVE) unique.add(row[0].toLowerCase());
     }
-    await Promise.all([...unique].map((token) => tokenMeta(getAddress(token))));
+    const from = mine.length;
     chunk.forEach((id, index) => {
       const row = rows[index];
       const token = row[0];
-      const native = token === NATIVE;
-      const meta = native
-        ? { symbol: "MON", decimals: 18 }
-        : (metaCache.get(token.toLowerCase()) ?? { symbol: shortAddr(token), decimals: 18 });
+      const meta = knownMeta(token);
       const nums = [row[3], row[4], row[5], row[6], row[7], row[8]];
       const started = nums.find((n) => n > 1_000_000_000n && n < 10_000_000_000n);
       const duration = nums.find(
@@ -1339,6 +1395,13 @@ async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => vo
       });
     });
     onBatch?.(acc.concat(mine));
+    try {
+      await fillTokenMetas([...unique]);
+      applyCachedMeta(mine.slice(from));
+      onBatch?.(acc.concat(mine));
+    } catch {
+      // The newest cards are already up. Symbols can fill on the next read.
+    }
   }
   const [claims, created] = await Promise.all([claimsP, createdP]);
   for (const row of mine) {
@@ -1579,7 +1642,7 @@ async function readPotContract(home: Address, onBatch?: (rows: PotBox[]) => void
       const token = (rows[n * 2] as { token: Address }).token;
       if (token !== NATIVE) unique.add(token.toLowerCase());
     }
-    await Promise.all([...unique].map((token) => tokenMeta(getAddress(token))));
+    const from = acc.length;
     chunk.forEach((id, index) => {
       const row = rows[index * 2] as {
         token: Address;
@@ -1593,15 +1656,11 @@ async function readPotContract(home: Address, onBatch?: (rows: PotBox[]) => void
         note: string;
       };
       const claimable = rows[index * 2 + 1] as bigint;
-      const token = row.token;
-      const native = token === NATIVE;
-      const meta = native
-        ? { symbol: "MON", decimals: 18 }
-        : (metaCache.get(token.toLowerCase()) ?? { symbol: shortAddr(token), decimals: 18 });
+      const meta = knownMeta(row.token);
       acc.push({
         id,
         home,
-        token,
+        token: row.token,
         sender: row.sender,
         recipient: row.recipient,
         amount: row.amount,
@@ -1616,6 +1675,13 @@ async function readPotContract(home: Address, onBatch?: (rows: PotBox[]) => void
       });
     });
     onBatch?.(acc.slice());
+    try {
+      await fillTokenMetas([...unique]);
+      applyCachedMeta(acc.slice(from));
+      onBatch?.(acc.slice());
+    } catch {
+      // The newest cards are already up. Symbols can fill on the next read.
+    }
   }
   return acc;
 }
@@ -1720,7 +1786,11 @@ export async function potClaim(account: Address, id: number, home: Address, onSt
 }
 
 export const NFT_TEST: Address = "0x0c13D51f3d52Bb74E4EB131a2ED6978A99a417cf";
-export const NFT_COLLECTION: Address = "0x200723A706de0013316E5cd8EBa2b3f53DD90c29";
+export const NFT_ESCROW: Address = "0x7eCAB28Cc0Be05f4429fde5bFD3fd6F1458CE69E";
+const NFT_ESCROW_PREV: Address = "0x0678845A3c612662c68678FEfF8A4FFD89629726";
+const DEAL_BASE = 2_000_000;
+const DEAL_BASE_PREV = 1_000_000;
+export const NFT_HOLD: Address = "0x696a4557E12d9ab48EbFB3480408c71b90f8175d";
 
 const nftAbi = [
   {
@@ -1799,11 +1869,15 @@ const nftAbi = [
 
 export type NftDeal = {
   id: number;
+  chainId: number;
+  home: Address;
   buyer: Address;
   collection: Address;
   sealId: bigint;
   payment: Address;
   amount: bigint;
+  qty: bigint;
+  is1155: boolean;
   decimals: number;
   symbol: string;
   deadline: number;
@@ -1813,19 +1887,155 @@ export type NftDeal = {
   note: string;
 };
 
-export async function readNftDeals(): Promise<NftDeal[]> {
-  const next = await publicClient.readContract({
-    address: NFT_TEST,
-    abi: nftAbi,
-    functionName: "nextId",
-  });
+const nftEscrowAbi = [
+  {
+    type: "function",
+    name: "nextId",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "deals",
+    stateMutability: "view",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [
+      {
+        name: "",
+        type: "tuple",
+        components: [
+          { name: "collection", type: "address" },
+          { name: "tokenId", type: "uint256" },
+          { name: "payment", type: "address" },
+          { name: "amount", type: "uint256" },
+          { name: "buyer", type: "address" },
+          { name: "deadline", type: "uint64" },
+          { name: "sold", type: "bool" },
+          { name: "collected", type: "bool" },
+          { name: "cancelled", type: "bool" },
+          { name: "note", type: "string" },
+          { name: "qty", type: "uint256" },
+          { name: "is1155", type: "bool" },
+        ],
+      },
+    ],
+  },
+  {
+    type: "function",
+    name: "createNative",
+    stateMutability: "payable",
+    inputs: [
+      { name: "collection", type: "address" },
+      { name: "tokenId", type: "uint256" },
+      { name: "qty", type: "uint256" },
+      { name: "deadline", type: "uint64" },
+      { name: "note", type: "string" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "createERC20",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "collection", type: "address" },
+      { name: "tokenId", type: "uint256" },
+      { name: "qty", type: "uint256" },
+      { name: "payment", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "deadline", type: "uint64" },
+      { name: "note", type: "string" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "collect",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "cancel",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [],
+  },
+  { type: "error", name: "ZeroAmount", inputs: [] },
+  { type: "error", name: "BadCollection", inputs: [] },
+  { type: "error", name: "DeadlineTooSoon", inputs: [] },
+  { type: "error", name: "NotOpen", inputs: [] },
+  { type: "error", name: "Expired", inputs: [] },
+  { type: "error", name: "WrongToken", inputs: [] },
+  { type: "error", name: "NotBuyer", inputs: [] },
+] as const;
+
+function dealUiId(home: Address, chainId: number): number {
+  const who = home.toLowerCase();
+  if (who === NFT_ESCROW.toLowerCase()) return DEAL_BASE + chainId;
+  if (who === NFT_ESCROW_PREV.toLowerCase()) return DEAL_BASE_PREV + chainId;
+  return chainId;
+}
+
+function isNewBook(home: Address): boolean {
+  const who = home.toLowerCase();
+  return who === NFT_ESCROW.toLowerCase() || who === NFT_ESCROW_PREV.toLowerCase();
+}
+
+async function readEscrowDeals(home: Address): Promise<NftDeal[]> {
+  if (isNewBook(home)) {
+    const next = await publicClient.readContract({ address: home, abi: nftEscrowAbi, functionName: "nextId" });
+    const total = Number(next);
+    if (!Number.isFinite(total) || total <= 0) return [];
+    const start = Math.max(0, total - LIST_CAP);
+    const ids = Array.from({ length: total - start }, (_, i) => start + i);
+    const rows = await publicClient.multicall({
+      contracts: ids.map((id) => ({
+        address: home,
+        abi: nftEscrowAbi,
+        functionName: "deals" as const,
+        args: [BigInt(id)] as const,
+      })),
+      allowFailure: true,
+    });
+    const deals: NftDeal[] = [];
+    rows.forEach((row, index) => {
+      if (row.status !== "success") return;
+      const deal = row.result;
+      if (deal.buyer === NATIVE && deal.amount === 0n && deal.tokenId === 0n) return;
+      const chainId = ids[index];
+      deals.push({
+        id: dealUiId(home, chainId),
+        chainId,
+        home,
+        buyer: deal.buyer,
+        collection: deal.collection,
+        sealId: deal.tokenId,
+        payment: deal.payment,
+        amount: deal.amount,
+        qty: deal.qty,
+        is1155: deal.is1155,
+        decimals: 18,
+        symbol: deal.payment.toLowerCase() === NATIVE ? "MON" : "",
+        deadline: Number(deal.deadline),
+        sold: deal.sold,
+        collected: deal.collected,
+        cancelled: deal.cancelled,
+        note: deal.note,
+      });
+    });
+    return deals;
+  }
+  const next = await publicClient.readContract({ address: home, abi: nftAbi, functionName: "nextId" });
   const total = Number(next);
   if (!Number.isFinite(total) || total <= 0) return [];
   const start = Math.max(0, total - LIST_CAP);
   const ids = Array.from({ length: total - start }, (_, i) => start + i);
   const rows = await publicClient.multicall({
     contracts: ids.map((id) => ({
-      address: NFT_TEST,
+      address: home,
       abi: nftAbi,
       functionName: "deals" as const,
       args: [BigInt(id)] as const,
@@ -1837,16 +2047,20 @@ export async function readNftDeals(): Promise<NftDeal[]> {
     if (row.status !== "success") return;
     const [collection, sealId, payment, amount, buyer, deadline, sold, collected, cancelled, note] = row.result;
     if (buyer === NATIVE && amount === 0n && sealId === 0n) return;
-    const token = payment.toLowerCase() === NATIVE ? null : payment;
+    const chainId = ids[index];
     deals.push({
-      id: ids[index],
+      id: dealUiId(home, chainId),
+      chainId,
+      home,
       buyer,
       collection,
       sealId,
       payment,
       amount,
-      decimals: token ? 18 : 18,
-      symbol: token ? "" : "MON",
+      qty: 1n,
+      is1155: false,
+      decimals: 18,
+      symbol: payment.toLowerCase() === NATIVE ? "MON" : "",
       deadline: Number(deadline),
       sold,
       collected,
@@ -1854,6 +2068,17 @@ export async function readNftDeals(): Promise<NftDeal[]> {
       note,
     });
   });
+  return deals;
+}
+
+export async function readNftDeals(): Promise<NftDeal[]> {
+  const sides = await Promise.all([
+    readEscrowDeals(NFT_TEST).catch(() => null),
+    readEscrowDeals(NFT_ESCROW_PREV).catch(() => null),
+    readEscrowDeals(NFT_ESCROW).catch(() => null),
+  ]);
+  if (sides.every((side) => side === null)) throw new Error("Could not read NFT offers.");
+  const deals = sides.flatMap((side) => side ?? []);
   const tokens = [...new Set(deals.map((deal) => deal.payment.toLowerCase()).filter((token) => token !== NATIVE))];
   const meta = new Map<string, { symbol: string; decimals: number }>();
   await Promise.all(
@@ -1871,7 +2096,7 @@ export async function readNftDeals(): Promise<NftDeal[]> {
     deal.symbol = found.symbol;
     deal.decimals = found.decimals;
   }
-  deals.reverse();
+  deals.sort((a, b) => b.id - a.id);
   return deals;
 }
 
@@ -1917,18 +2142,90 @@ const erc721Abi = [
   },
 ] as const;
 
-export async function readSealHolders(deals: Pick<NftDeal, "collection" | "sealId">[]): Promise<(Address | null)[]> {
-  if (!deals.length) return [];
+export async function readNftCollection(collection: Address): Promise<{ name: string; symbol: string }> {
   const rows = await publicClient.multicall({
-    contracts: deals.map((deal) => ({
-      address: deal.collection,
-      abi: erc721Abi,
-      functionName: "ownerOf" as const,
-      args: [deal.sealId] as const,
-    })),
+    contracts: [
+      { address: collection, abi: erc721HoldAbi, functionName: "name" as const },
+      {
+        address: collection,
+        abi: [
+          {
+            type: "function",
+            name: "symbol",
+            stateMutability: "view",
+            inputs: [],
+            outputs: [{ name: "", type: "string" }],
+          },
+        ] as const,
+        functionName: "symbol" as const,
+      },
+    ],
     allowFailure: true,
   });
-  return rows.map((row) => (row.status === "success" ? row.result : null));
+  const name = rows[0]?.status === "success" && rows[0].result ? rows[0].result : "";
+  const symbol = rows[1]?.status === "success" && rows[1].result ? rows[1].result : "";
+  return { name, symbol };
+}
+
+export async function readSealHolders(
+  deals: Pick<NftDeal, "collection" | "sealId" | "is1155" | "qty">[],
+  viewer?: Address,
+): Promise<(Address | null)[]> {
+  if (!deals.length) return [];
+  const balanceAbi = [
+    {
+      type: "function",
+      name: "balanceOf",
+      stateMutability: "view",
+      inputs: [
+        { name: "account", type: "address" },
+        { name: "id", type: "uint256" },
+      ],
+      outputs: [{ name: "", type: "uint256" }],
+    },
+  ] as const;
+  const holders: (Address | null)[] = [];
+  for (let i = 0; i < deals.length; i += 40) {
+    const chunk = deals.slice(i, i + 40);
+    let rows: { status: string; result?: unknown }[] = [];
+    try {
+      rows = await publicClient.multicall({
+        contracts: chunk.map((deal) =>
+          deal.is1155 && viewer
+            ? {
+                address: deal.collection,
+                abi: balanceAbi,
+                functionName: "balanceOf" as const,
+                args: [viewer, deal.sealId] as const,
+              }
+            : {
+                address: deal.collection,
+                abi: erc721Abi,
+                functionName: "ownerOf" as const,
+                args: [deal.sealId] as const,
+              },
+        ),
+        allowFailure: true,
+      });
+    } catch {
+      holders.push(...chunk.map(() => null));
+      continue;
+    }
+    chunk.forEach((deal, index) => {
+      const row = rows[index];
+      if (!row || row.status !== "success") {
+        holders.push(null);
+        return;
+      }
+      if (deal.is1155) {
+        const balance = row.result as bigint;
+        holders.push(balance >= (deal.qty || 1n) ? viewer ?? null : null);
+        return;
+      }
+      holders.push(row.result as Address);
+    });
+  }
+  return holders;
 }
 
 export async function readSealApproval(owner: Address, collections: Address[]): Promise<Record<string, boolean>> {
@@ -1958,12 +2255,23 @@ export async function readSealApproval(owner: Address, collections: Address[]): 
 }
 
 export function nftReason(err: unknown): string {
+  const raw = errorText(err);
+  if (/7702|sponsored or gas included/i.test(raw)) return "Monad rejected a sponsored transaction. Press the button again.";
   try {
     nftRevert(err);
   } catch (next) {
     if (next !== err) {
       const message = next instanceof Error ? next.message.trim() : "";
-      if (message && !isRawRevertText(message)) return message;
+      if (message && !isRawRevertText(message)) {
+        if (message === "DeadlineTooSoon") return "Deadline must be at least 1 minute ahead.";
+        if (message === "BadCollection") return "That collection can't be used.";
+        if (message === "ZeroAmount") return "Enter an amount.";
+        if (message === "NotBuyer") return "Only the buyer can do that.";
+        if (message === "NotOpen") return "That offer is no longer open.";
+        if (message === "Expired") return "That offer has expired.";
+        if (message === "WrongToken") return "That NFT does not match the offer.";
+        return message;
+      }
     }
   }
   return explain(err) || "The call reverted.";
@@ -1996,6 +2304,7 @@ function nftRevert(err: unknown): never {
 
 export async function createNftDeal(args: {
   account: Address;
+  collection: Address;
   sealId: bigint;
   amountText: string;
   deadline: bigint;
@@ -2033,15 +2342,16 @@ export async function createNftDeal(args: {
   const client = wallet(args.account);
   let hash: `0x${string}`;
   if (args.payment) {
-    await ensureAllowance(args.payment, args.account, NFT_TEST, amount, args.onStatus);
+    await ensureAllowance(args.payment, args.account, NFT_ESCROW, amount, args.onStatus);
     args.onStatus("Confirm Lock.");
     try {
       hash = await client.writeContract({
-        address: NFT_TEST,
-        abi: nftAbi,
+        address: NFT_ESCROW,
+        abi: nftEscrowAbi,
         functionName: "createERC20",
-        args: ["0x200723A706de0013316E5cd8EBa2b3f53DD90c29", args.sealId, args.payment, amount, args.deadline, args.note],
+        args: [args.collection, args.sealId, 1n, args.payment, amount, args.deadline, args.note],
         gas: 500000n,
+        type: "eip1559",
       });
     } catch (err) {
       nftRevert(err);
@@ -2050,12 +2360,13 @@ export async function createNftDeal(args: {
     args.onStatus("Confirm Lock.");
     try {
       hash = await client.writeContract({
-        address: NFT_TEST,
-        abi: nftAbi,
+        address: NFT_ESCROW,
+        abi: nftEscrowAbi,
         functionName: "createNative",
-        args: ["0x200723A706de0013316E5cd8EBa2b3f53DD90c29", args.sealId, args.deadline, args.note],
+        args: [args.collection, args.sealId, 1n, args.deadline, args.note],
         value: amount,
         gas: 500000n,
+        type: "eip1559",
       });
     } catch (err) {
       nftRevert(err);
@@ -2068,23 +2379,132 @@ export async function createNftDeal(args: {
   }
 }
 
-export async function transferNftSeal(
-  account: Address,
-  collection: Address,
-  sealId: bigint,
-  id: number,
-  onStatus: (message: string) => void,
-): Promise<void> {
-  await onMonad(onStatus);
-  onStatus("Confirm Sell.");
-  const data = encodeAbiParameters([{ type: "uint256" }], [BigInt(id)]);
+const nftHoldAbi = [
+  {
+    type: "function",
+    name: "shellCount",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "getShell",
+    stateMutability: "view",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [
+      {
+        name: "shell",
+        type: "tuple",
+        components: [
+          { name: "collection", type: "address" },
+          { name: "sender", type: "address" },
+          { name: "recipient", type: "address" },
+          { name: "tokenId", type: "uint256" },
+          { name: "unlockTime", type: "uint256" },
+          { name: "claimed", type: "bool" },
+          { name: "note", type: "string" },
+        ],
+      },
+    ],
+  },
+  {
+    type: "function",
+    name: "create",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "collection", type: "address" },
+      { name: "tokenId", type: "uint256" },
+      { name: "recipient", type: "address" },
+      { name: "unlockTime", type: "uint256" },
+      { name: "note", type: "string" },
+    ],
+    outputs: [{ name: "id", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "claim",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [],
+  },
+] as const;
+
+const erc721HoldAbi = [
+  {
+    type: "function",
+    name: "isApprovedForAll",
+    stateMutability: "view",
+    inputs: [
+      { name: "owner", type: "address" },
+      { name: "operator", type: "address" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "setApprovalForAll",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "operator", type: "address" },
+      { name: "approved", type: "bool" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "name",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "string" }],
+  },
+] as const;
+
+export async function createNftHold(args: {
+  account: Address;
+  collection: Address;
+  tokenId: bigint;
+  recipient: Address;
+  unlockTime: bigint;
+  note: string;
+  onStatus: (message: string) => void;
+}): Promise<void> {
+  await onMonad(args.onStatus);
+  if (args.unlockTime < BigInt(Math.floor(Date.now() / 1000)) + 3600n) {
+    throw new Error("Unlock must be at least 1 hour ahead.");
+  }
+  if (new TextEncoder().encode(args.note).length > NOTE_MAX) throw new Error("Note is too long.");
+  await ensureAllowance(MONCHEL, args.account, NFT_HOLD, STAMP, args.onStatus);
+  const data = encodeAbiParameters(
+    [
+      { type: "address" },
+      { type: "uint256" },
+      { type: "string" },
+    ],
+    [args.recipient, args.unlockTime, args.note],
+  );
+  args.onStatus("Confirm Lock.");
+  const client = wallet(args.account);
   let hash: `0x${string}`;
   try {
-    hash = await wallet(account).writeContract({
-      address: "0x200723A706de0013316E5cd8EBa2b3f53DD90c29",
-      abi: erc721Abi,
+    hash = await client.writeContract({
+      address: args.collection,
+      abi: [
+        {
+          type: "function",
+          name: "safeTransferFrom",
+          stateMutability: "nonpayable",
+          inputs: [
+            { name: "from", type: "address" },
+            { name: "to", type: "address" },
+            { name: "tokenId", type: "uint256" },
+            { name: "data", type: "bytes" },
+          ],
+          outputs: [],
+        },
+      ] as const,
       functionName: "safeTransferFrom",
-      args: [account, NFT_TEST, sealId, data],
+      args: [args.account, NFT_HOLD, args.tokenId, data],
       gas: 500000n,
     });
   } catch (err) {
@@ -2097,30 +2517,178 @@ export async function transferNftSeal(
   }
 }
 
-export async function cancelNftDeal(account: Address, id: number, onStatus: (message: string) => void): Promise<void> {
+export type NftHoldRow = {
+  id: number;
+  collection: Address;
+  name: string;
+  sender: Address;
+  recipient: Address;
+  tokenId: bigint;
+  unlockTime: number;
+  claimed: boolean;
+  note: string;
+};
+
+export async function readNftHolds(onBatch?: (rows: NftHoldRow[]) => void): Promise<NftHoldRow[]> {
+  const total = Number(
+    await publicClient.readContract({
+      address: NFT_HOLD,
+      abi: nftHoldAbi,
+      functionName: "shellCount",
+    }),
+  );
+  if (!Number.isFinite(total) || total <= 0) return [];
+  const ids = newestIds(total);
+  const rows: NftHoldRow[] = [];
+  const named = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += READ_CHUNK) {
+    const chunk = ids.slice(i, i + READ_CHUNK);
+    const shells = await publicClient.multicall({
+      contracts: chunk.map((id) => ({
+        address: NFT_HOLD,
+        abi: nftHoldAbi,
+        functionName: "getShell" as const,
+        args: [BigInt(id)] as const,
+      })),
+      allowFailure: true,
+    });
+    const fresh: NftHoldRow[] = [];
+    chunk.forEach((id, index) => {
+      const result = shells[index];
+      if (!result || result.status !== "success") return;
+      const shell = result.result;
+      fresh.push({
+        id,
+        collection: shell.collection,
+        name: named.get(shell.collection.toLowerCase()) || "",
+        sender: shell.sender,
+        recipient: shell.recipient,
+        tokenId: shell.tokenId,
+        unlockTime: Number(shell.unlockTime),
+        claimed: shell.claimed,
+        note: shell.note,
+      });
+    });
+    const missing = [...new Set(fresh.map((row) => row.collection.toLowerCase()))].filter((addr) => !named.has(addr));
+    if (missing.length) {
+      const names = await publicClient.multicall({
+        contracts: missing.map((address) => ({
+          address: getAddress(address),
+          abi: erc721HoldAbi,
+          functionName: "name" as const,
+        })),
+        allowFailure: true,
+      });
+      missing.forEach((address, index) => {
+        const result = names[index];
+        if (result?.status === "success" && result.result) named.set(address, result.result);
+      });
+      for (const row of fresh) row.name = named.get(row.collection.toLowerCase()) || "NFT";
+    }
+    rows.push(...fresh);
+    onBatch?.(rows.slice());
+  }
+  if (!rows.length) throw new Error("Could not read NFT holds.");
+  return rows.map((row) => ({ ...row, name: row.name || "NFT" }));
+}
+
+export async function claimNftHold(account: Address, id: number, onStatus: (message: string) => void): Promise<void> {
+  await onMonad(onStatus);
+  onStatus("Confirm Claim.");
+  let hash: `0x${string}`;
+  try {
+    hash = await wallet(account).writeContract({
+      address: NFT_HOLD,
+      abi: nftHoldAbi,
+      functionName: "claim",
+      args: [BigInt(id)],
+      gas: 500000n,
+    });
+  } catch (err) {
+    nftRevert(err);
+  }
+  try {
+    await publicClient.waitForTransactionReceipt({ hash });
+  } catch (err) {
+    nftRevert(err);
+  }
+}
+
+const erc1155TransferAbi = [
+  {
+    type: "function",
+    name: "safeTransferFrom",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "from", type: "address" },
+      { name: "to", type: "address" },
+      { name: "id", type: "uint256" },
+      { name: "amount", type: "uint256" },
+      { name: "data", type: "bytes" },
+    ],
+    outputs: [],
+  },
+] as const;
+
+export async function transferNftSeal(account: Address, deal: NftDeal, onStatus: (message: string) => void): Promise<void> {
+  await onMonad(onStatus);
+  onStatus("Confirm Sell.");
+  const data = encodeAbiParameters([{ type: "uint256" }], [BigInt(deal.chainId)]);
+  let hash: `0x${string}`;
+  try {
+    hash = deal.is1155
+      ? await wallet(account).writeContract({
+          address: deal.collection,
+          abi: erc1155TransferAbi,
+          functionName: "safeTransferFrom",
+          args: [account, deal.home, deal.sealId, deal.qty, data],
+          gas: 500000n,
+          type: "eip1559",
+        })
+      : await wallet(account).writeContract({
+          address: deal.collection,
+          abi: erc721Abi,
+          functionName: "safeTransferFrom",
+          args: [account, deal.home, deal.sealId, data],
+          gas: 500000n,
+          type: "eip1559",
+        });
+  } catch (err) {
+    nftRevert(err);
+  }
+  try {
+    await publicClient.waitForTransactionReceipt({ hash });
+  } catch (err) {
+    nftRevert(err);
+  }
+}
+
+export async function cancelNftDeal(account: Address, deal: NftDeal, onStatus: (message: string) => void): Promise<void> {
   await onMonad(onStatus);
   onStatus("Confirm Cancel.");
   const hash = await wallet(account).writeContract({
-    address: NFT_TEST,
+    address: deal.home,
     abi: nftAbi,
     functionName: "cancel",
-    args: [BigInt(id)],
+    args: [BigInt(deal.chainId)],
     gas: 500000n,
+    type: "eip1559",
   });
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
-export async function collectNftDeal(account: Address, id: number, onStatus: (message: string) => void): Promise<void> {
+export async function collectNftDeal(account: Address, deal: NftDeal, onStatus: (message: string) => void): Promise<void> {
   await onMonad(onStatus);
   onStatus("Confirm Collect.");
   let hash: `0x${string}`;
   try {
     hash = await wallet(account).writeContract({
-      address: NFT_TEST,
+      address: deal.home,
       abi: nftAbi,
       functionName: "collect",
-      args: [BigInt(id)],
+      args: [BigInt(deal.chainId)],
       gas: 500000n,
+      type: "eip1559",
     });
   } catch (err) {
     nftRevert(err);

@@ -1,4 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from '@tanstack/react-router'
+import { MonchelEntry } from "@/monchel-entry";
+import { listWalletNfts, nftCardImages, nftPictureData, resolveNftOffer, revealNftImages, type WalletNft } from "@/lib/wallet-nfts";
 import { useEffect, useRef, useState } from "react";
 import {
   asAddress,
@@ -15,13 +17,16 @@ import {
   readPots,
   potClaim,
   createNftDeal,
+  createNftHold,
   readNftDeals,
   readSealHolders,
   transferNftSeal,
   collectNftDeal,
   cancelNftDeal,
+  readNftHolds,
+  readNftCollection,
+  claimNftHold,
   nftReason,
-  NFT_COLLECTION,
   explain,
   formatAmount,
   formatWhen,
@@ -48,6 +53,7 @@ import {
   watchWallet,
   type QuietBox,
   type DripBox,
+  type NftHoldRow,
   type PotBox,
   type ShellRow,
   type NftDeal,
@@ -60,6 +66,11 @@ const WMON = "0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A";
 const TOKEN_UNREADABLE = "Can’t read this token — do not send Shell Up.";
 const EARLY_KEY = "shells-early";
 const SHARE_MARK = "BOARD:";
+function boardNote(note: string, share: boolean): string {
+  const body = note.trim();
+  if (!share) return body;
+  return `${SHARE_MARK}${clampNote(body, 140 - noteBytes(SHARE_MARK))}`;
+}
 const VEST_MARK = "Vest:";
 const INHERIT_MARK = "Inherit:";
 const TITLE_ME = "My Shell";
@@ -101,7 +112,15 @@ function loadPlate(): Promise<HTMLImageElement | null> {
   });
 }
 
-async function paintSharePlate(kind: string, title: string, amount: string, when: string, claimed: boolean, id: number): Promise<HTMLCanvasElement> {
+async function paintSharePlate(
+  kind: string,
+  title: string,
+  amount: string,
+  when: string,
+  claimed: boolean,
+  id: number,
+  photo?: HTMLImageElement | null,
+): Promise<HTMLCanvasElement> {
   const canvas = document.createElement("canvas");
   canvas.width = PLATE_W;
   canvas.height = PLATE_H;
@@ -111,6 +130,7 @@ async function paintSharePlate(kind: string, title: string, amount: string, when
     await document.fonts.load('600 40px "DM Sans"');
     await document.fonts.load('600 68px "Outfit"');
     await document.fonts.load('600 88px "Outfit"');
+    await document.fonts.load('600 62px "Outfit"');
     await document.fonts.load('600 54px "Manrope"');
     await document.fonts.load('400 39px "DM Sans"');
     await document.fonts.load('400 76px "DM Sans"');
@@ -164,7 +184,6 @@ async function paintSharePlate(kind: string, title: string, amount: string, when
     ctx.fillText(line, x, y);
     y += 96;
   }
-  y += 36;
   const fillGold = (line: string, at: number) => {
     ctx.save();
     ctx.shadowColor = "rgba(232, 213, 163, 0.5)";
@@ -177,15 +196,62 @@ async function paintSharePlate(kind: string, title: string, amount: string, when
   };
   ctx.font = '600 40px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   fillGold(kind, 92);
-  ctx.font = '600 88px "Outfit", ui-sans-serif, system-ui, sans-serif';
-  for (const line of amounts) {
-    fillGold(line, y);
-    y += 118;
+  if (photo) {
+    y += 16;
+    const amountStep = 78;
+    const shelledStep = 86;
+    const tail = amounts.length * amountStep + shelledStep + unlocks.length * 56 + 28;
+    const room = 824 - y - tail;
+    const size = Math.max(168, Math.min(300, room));
+    const radius = 28;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + size, y, x + size, y + size, radius);
+    ctx.arcTo(x + size, y + size, x, y + size, radius);
+    ctx.arcTo(x, y + size, x, y, radius);
+    ctx.arcTo(x, y, x + size, y, radius);
+    ctx.closePath();
+    ctx.clip();
+    const scale = Math.max(size / photo.width, size / photo.height);
+    const w = photo.width * scale;
+    const h = photo.height * scale;
+    ctx.drawImage(photo, x + (size - w) / 2, y + (size - h) / 2, w, h);
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + size, y, x + size, y + size, radius);
+    ctx.arcTo(x + size, y + size, x, y + size, radius);
+    ctx.arcTo(x, y + size, x, y, radius);
+    ctx.arcTo(x, y, x + size, y, radius);
+    ctx.closePath();
+    ctx.strokeStyle = "rgba(244, 240, 234, 0.45)";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+    y += size + 20;
+    ctx.font = '600 62px "Outfit", ui-sans-serif, system-ui, sans-serif';
+    for (const line of amounts) {
+      fillGold(line, y);
+      y += amountStep;
+    }
+    y -= 6;
+    ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
+    fillGold("has been shelled up", y);
+    y += shelledStep;
+  } else {
+    y += 36;
+    ctx.font = '600 88px "Outfit", ui-sans-serif, system-ui, sans-serif';
+    for (const line of amounts) {
+      fillGold(line, y);
+      y += 118;
+    }
+    y -= 28;
+    ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
+    fillGold("has been shelled up", y);
+    y += 104;
   }
-  y -= 28;
-  ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
-  fillGold("has been shelled up", y);
-  y += 104;
   ctx.fillStyle = "#9B93B0";
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   for (const line of unlocks) {
@@ -202,6 +268,35 @@ async function paintSharePlate(kind: string, title: string, amount: string, when
   ctx.font = '400 26px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillText("by Monchel & Frens", 57, 932);
   return canvas;
+}
+
+function loadCanvasImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timer = window.setTimeout(() => resolve(null), 6000);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = src;
+  });
+}
+
+async function paintNftSharePlate(
+  kind: string,
+  title: string,
+  amount: string,
+  when: string,
+  claimed: boolean,
+  id: number,
+  picture: string,
+): Promise<HTMLCanvasElement> {
+  const photo = picture ? await loadCanvasImage(picture) : null;
+  return paintSharePlate(kind, title, amount, when, claimed, id, photo);
 }
 
 function shellBody(title: string, note: string): string {
@@ -351,12 +446,158 @@ function mergeFresh(prev: ShellRow[], rows: ShellRow[]): ShellRow[] {
   return kept.length ? [...kept, ...merged] : merged;
 }
 
+function keepLoaded<T extends { id: number }>(prev: T[], rows: T[]): T[] {
+  const map = new Map(prev.map((row) => [row.id, row]));
+  for (const row of rows) map.set(row.id, row);
+  return [...map.values()].sort((a, b) => b.id - a.id);
+}
+
+function keepDeals(prev: NftDeal[], rows: NftDeal[]): NftDeal[] {
+  const prior = new Map(prev.map((row) => [row.id, row]));
+  return keepLoaded(prev, rows).map((row) => {
+    const old = prior.get(row.id);
+    if (old?.sold && !row.sold) return { ...row, sold: true };
+    if (old?.cancelled && !row.cancelled) return { ...row, cancelled: true };
+    return row;
+  });
+}
+
+function paintRow<T extends { id: number }>(row: T, next: T): T {
+  const prev = row as T & { createdAt?: number | null; claimedAt?: number | null; symbol?: string; decimals?: number; name?: string };
+  const inc = next as typeof prev;
+  let createdAt = prev.createdAt;
+  let claimedAt = prev.claimedAt;
+  let symbol = prev.symbol;
+  let decimals = prev.decimals;
+  let name = prev.name;
+  let changed = false;
+  if (createdAt == null && inc.createdAt != null) {
+    createdAt = inc.createdAt;
+    changed = true;
+  }
+  if (claimedAt == null && inc.claimedAt != null) {
+    claimedAt = inc.claimedAt;
+    changed = true;
+  }
+  if (typeof symbol === "string" && typeof inc.symbol === "string" && symbol.startsWith("0x") && !inc.symbol.startsWith("0x")) {
+    symbol = inc.symbol;
+    changed = true;
+  }
+  if (decimals === 18 && typeof inc.decimals === "number" && inc.decimals !== 18) {
+    decimals = inc.decimals;
+    changed = true;
+  }
+  if ((!name || name === "NFT") && inc.name && inc.name !== "NFT") {
+    name = inc.name;
+    changed = true;
+  }
+  if (!changed) return row;
+  return { ...row, createdAt, claimedAt, symbol, decimals, name };
+}
+
+function lockById<T extends { id: number }>(prev: T[], rows: T[]): T[] {
+  if (!rows.length) return prev;
+  const incoming = new Map(rows.map((row) => [row.id, row]));
+  let changed = false;
+  const kept = prev.map((row) => {
+    const next = incoming.get(row.id);
+    if (!next) return row;
+    const painted = paintRow(row, next);
+    if (painted !== row) changed = true;
+    return painted;
+  });
+  const seen = new Set(prev.map((row) => row.id));
+  const extra = rows.filter((row) => !seen.has(row.id));
+  if (!extra.length && !changed) return prev;
+  return [...extra, ...kept].sort((a, b) => b.id - a.id);
+}
+
+function patchById<T extends { id: number }>(prev: T[], rows: T[], id: number): T[] {
+  const fresh = rows.find((row) => row.id === id);
+  const locked = lockById(prev, rows);
+  if (!fresh) return locked;
+  return locked.map((row) => (row.id === id ? fresh : row));
+}
+
+function dripKey(row: DripBox): string {
+  return `${row.home.toLowerCase()}:${row.id}`;
+}
+
+function lockDrips(prev: DripBox[], rows: DripBox[]): DripBox[] {
+  if (!rows.length) return prev;
+  const incoming = new Map(rows.map((row) => [dripKey(row), row]));
+  let changed = false;
+  const kept = prev.map((row) => {
+    const next = incoming.get(dripKey(row));
+    if (!next) return row;
+    const painted = paintRow(row, next);
+    if (painted !== row) changed = true;
+    return painted;
+  });
+  const seen = new Set(prev.map(dripKey));
+  const extra = rows.filter((row) => !seen.has(dripKey(row)));
+  if (!extra.length && !changed) return prev;
+  return [...extra, ...kept].sort((a, b) => b.id - a.id);
+}
+
+function patchDrip(prev: DripBox[], rows: DripBox[], id: number, home: string): DripBox[] {
+  const key = `${home.toLowerCase()}:${id}`;
+  const fresh = rows.find((row) => dripKey(row) === key);
+  const locked = lockDrips(prev, rows);
+  if (!fresh) return locked;
+  return locked.map((row) => (dripKey(row) === key ? fresh : row));
+}
+
+function potKey(row: PotBox): string {
+  return `${row.home.toLowerCase()}:${row.id}`;
+}
+
+function lockPots(prev: PotBox[], rows: PotBox[]): PotBox[] {
+  if (!rows.length) return prev;
+  const incoming = new Map(rows.map((row) => [potKey(row), row]));
+  let changed = false;
+  const kept = prev.map((row) => {
+    const next = incoming.get(potKey(row));
+    if (!next) return row;
+    const painted = paintRow(row, next);
+    if (painted !== row) changed = true;
+    return painted;
+  });
+  const seen = new Set(prev.map(potKey));
+  const extra = rows.filter((row) => !seen.has(potKey(row)));
+  if (!extra.length && !changed) return prev;
+  return [...extra, ...kept].sort((a, b) => b.id - a.id);
+}
+
+function patchPot(prev: PotBox[], rows: PotBox[], id: number, home: string): PotBox[] {
+  const key = `${home.toLowerCase()}:${id}`;
+  const fresh = rows.find((row) => potKey(row) === key);
+  const locked = lockPots(prev, rows);
+  if (!fresh) return locked;
+  return locked.map((row) => (potKey(row) === key ? fresh : row));
+}
+
+function arrivalAt(kind: string, id: number): number {
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof localStorage === "undefined") return now;
+  let all: Record<string, number> = {};
+  try {
+    const raw = localStorage.getItem("board-arrival");
+    all = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    all = {};
+  }
+  const key = `${kind}:${id}`;
+  if (typeof all[key] === "number") return all[key];
+  all[key] = now;
+  localStorage.setItem("board-arrival", JSON.stringify(all));
+  return now;
+}
+
 function byShellAge(dir: "new" | "old") {
   const newest = dir === "new";
   return (a: { at: number | null; id: number }, b: { at: number | null; id: number }) => {
-    if (a.at == null && b.at == null) return newest ? b.id - a.id : a.id - b.id;
-    if (a.at == null) return 1;
-    if (b.at == null) return -1;
+    if (a.at == null || b.at == null) return newest ? b.id - a.id : a.id - b.id;
     if (a.at !== b.at) return newest ? b.at - a.at : a.at - b.at;
     return newest ? b.id - a.id : a.id - b.id;
   };
@@ -445,20 +686,28 @@ function Home() {
   const [drips, setDrips] = useState<DripBox[]>([]);
   const [pots, setPots] = useState<PotBox[]>([]);
   const [board, setBoard] = useState<"loading" | "empty" | "ready" | "error">("loading");
-  const [quietListReading, setQuietListReading] = useState(true);
-  const [dripListReading, setDripListReading] = useState(true);
-  const [potListReading, setPotListReading] = useState(true);
+  const [showEntry, setShowEntry] = useState(true);
+  const [pageIn, setPageIn] = useState(false);
+  const [shellsLoaded, setShellsLoaded] = useState(false);
+  const [readingShells, setReadingShells] = useState(true);
+  const [, setQuietListReading] = useState(true);
+  const [, setDripListReading] = useState(true);
+  const [, setPotListReading] = useState(true);
+  const [, setNftListReading] = useState(false);
+  const [, setDealListReading] = useState(false);
   const [shellCount, setShellCount] = useState<number | null>(null);
   const [status, setStatus] = useState("");
   const [, setEarlyIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [toast, setToast] = useState("");
-  const [sharePic, setSharePic] = useState<{ id: number; url: string } | null>(null);
-  const [communityTab, setCommunityTab] = useState<"all" | "active" | "claimed">("active");
-  const [boardTab, setBoardTab] = useState<"all" | "active" | "claimed">("active");
-  const [boardKind, setBoardKind] = useState<"all" | "hold" | "vest" | "drip" | "inherit">("all");
-  const [communityKind, setCommunityKind] = useState<"all" | "holders" | "vest">("all");
+  const [sharePic, setSharePic] = useState<{ id: number | string; url: string } | null>(null);
+  const [communityTab, setCommunityTab] = useState<"all" | "active" | "claimed" | "escrow">("active");
+  const [boardTab, setBoardTab] = useState<"all" | "active" | "claimed" | "escrow">("active");
+  const [escrowKind, setEscrowKind] = useState<"all" | "purchased" | "sold" | "cancelled">("all");
+  const [boardKind, setBoardKind] = useState<"all" | "hold" | "nft" | "vest" | "drip" | "inherit">("all");
+  const [communityKind, setCommunityKind] = useState<"all" | "hold" | "nft" | "vest" | "drip" | "inherit">("all");
+  const [communityEscrowKind, setCommunityEscrowKind] = useState<"all" | "purchased" | "sold" | "cancelled">("all");
   const [boardKindOpen, setBoardKindOpen] = useState(false);
   const [communityKindOpen, setCommunityKindOpen] = useState(false);
   const [boardSort, setBoardSort] = useState<"new" | "old" | "claim" | "bag" | "lock">("new");
@@ -489,10 +738,30 @@ function Home() {
   const [dateReading, setDateReading] = useState(false);
   const [inheritAmount, setInheritAmount] = useState("");
   const [inheritNote, setInheritNote] = useState("");
-  const [nftCollection, setNftCollection] = useState<string>(NFT_COLLECTION);
-  const [nftSeal, setNftSeal] = useState("");
+  const [nftKind, setNftKind] = useState<"hold" | "escrow">("hold");
+  const [walletNfts, setWalletNfts] = useState<WalletNft[]>([]);
+  const [nftPick, setNftPick] = useState<WalletNft | null>(null);
+  const [nftKnown, setNftKnown] = useState<{ name: string; symbol: string } | null>(null);
+  const [nftKnownBusy, setNftKnownBusy] = useState(false);
+  const [nftPickBusy, setNftPickBusy] = useState(false);
+  const [nftPickFault, setNftPickFault] = useState("");
+  const [nftHoldWho, setNftHoldWho] = useState<"me" | "fren">("me");
+  const [nftHoldTo, setNftHoldTo] = useState("");
+  const [nftHoldUnlock, setNftHoldUnlock] = useState("");
+  const [nftHoldNote, setNftHoldNote] = useState("");
+  const [nftShare, setNftShare] = useState(false);
+  const [nftHolds, setNftHolds] = useState<NftHoldRow[]>([]);
+  const [nftPics, setNftPics] = useState<Record<string, string>>({});
+  const [picPulse, setPicPulse] = useState(0);
+  const [nftNames, setNftNames] = useState<Record<string, string>>({});
+  const [nftHoldFault, setNftHoldFault] = useState<{ id: number; text: string } | null>(null);
   const [nftAmount, setNftAmount] = useState("");
-  const [nftMon, setNftMon] = useState(true);
+  const [nftCollection, setNftCollection] = useState("");
+  const [nftNumber, setNftNumber] = useState("");
+  const [nftOffer, setNftOffer] = useState<{ collection: `0x${string}`; tokenId: string; name: string; image: string; picture: string } | null>(null);
+  const [nftOfferBusy, setNftOfferBusy] = useState(false);
+  const [nftOfferFault, setNftOfferFault] = useState("");
+  const [nftPay, setNftPay] = useState<"mon" | "monchel" | "paste">("paste");
   const [nftPaste, setNftPaste] = useState("");
   const [nftPreview, setNftPreview] = useState<{ address: `0x${string}`; symbol: string } | null>(null);
   const [nftTokenFault, setNftTokenFault] = useState("");
@@ -560,11 +829,25 @@ function Home() {
     }, 5000);
   }
 
+  function rememberAccount(next: string) {
+    setAccount((prev) => {
+      if (next && next.toLowerCase() !== prev.toLowerCase()) {
+        setNftListReading(true);
+        setDealListReading(true);
+      }
+      if (!next) {
+        setNftListReading(false);
+        setDealListReading(false);
+      }
+      return next;
+    });
+  }
+
   function attachWatch() {
     stopWatch.current?.();
     stopWatch.current = watchWallet(
       (next) => {
-        if (!dropped.current) setAccount(next);
+        if (!dropped.current) rememberAccount(next);
       },
       (next) => {
         if (!dropped.current) setChainId(next);
@@ -577,7 +860,7 @@ function Home() {
     setVestUnlock(toLocalInput(new Date(Date.now() + 65 * 60 * 1000)));
     setInheritUnlock(toLocalInput(new Date(Date.now() + 65 * 60 * 1000)));
     void currentAccount().then((next) => {
-      if (!dropped.current) setAccount(next);
+      if (!dropped.current) rememberAccount(next);
     });
     void currentChainId().then(setChainId);
     attachWatch();
@@ -833,34 +1116,297 @@ function Home() {
   }, [dateKind, datePaste]);
 
   useEffect(() => {
-    if (formMode !== "nft") return;
+    if (formMode !== "nft" || !account) {
+      setWalletNfts([]);
+      setNftPick(null);
+      setNftPickBusy(false);
+      if (!account) setNftPickFault("");
+      return;
+    }
+    const wallet = asAddress(account);
+    if (!wallet) return;
     let cancel = false;
-    const run = () => {
-      void readNftDeals()
-        .then(async (rows) => {
-          const holders = await readSealHolders(rows);
-          if (cancel) return;
-          const owners: Record<number, string> = {};
-          rows.forEach((deal, index) => {
-            const holder = holders[index];
-            if (holder) owners[deal.id] = holder.toLowerCase();
+    setNftPickBusy(true);
+    setNftPickFault("");
+    void listWalletNfts({ data: { account: wallet } })
+      .then((rows) => {
+        if (cancel) return;
+        setWalletNfts(rows);
+        setNftPick((current) =>
+          current && rows.some((row) => row.collection === current.collection && row.tokenId === current.tokenId)
+            ? current
+            : null,
+        );
+        setNftPickBusy(false);
+        const pending = rows.filter((row) => row.pendingArt);
+        if (!pending.length) return;
+        void (async () => {
+          for (let i = 0; i < pending.length; i += 40) {
+            if (cancel) return;
+            const art = await revealNftImages({ data: { items: pending.slice(i, i + 40) } }).catch(() => []);
+            if (cancel || !art.length) continue;
+            const next = new Map(art.map((row) => [`${row.collection.toLowerCase()}:${row.tokenId}`, row]));
+            setWalletNfts((current) =>
+              current.map((nft) => {
+                const found = next.get(`${nft.collection.toLowerCase()}:${nft.tokenId}`);
+                if (!found?.image) return nft;
+                return { ...nft, image: found.image, name: found.name || nft.name, pendingArt: false };
+              }),
+            );
+            setNftPick((current) => {
+              if (!current) return current;
+              const found = next.get(`${current.collection.toLowerCase()}:${current.tokenId}`);
+              return found?.image
+                ? { ...current, image: found.image, name: found.name || current.name, pendingArt: false }
+                : current;
+            });
+          }
+        })();
+      })
+      .catch(() => {
+        if (cancel) return;
+        setWalletNfts([]);
+        setNftPick(null);
+        setNftPickFault("Couldn't load your NFTs.");
+        setNftPickBusy(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [formMode, account]);
+
+  useEffect(() => {
+    if (!nftPick) {
+      setNftKnown(null);
+      setNftKnownBusy(false);
+      return;
+    }
+    const collection = asAddress(nftPick.collection);
+    if (!collection) return;
+    let cancel = false;
+    setNftKnown(null);
+    setNftKnownBusy(true);
+    void readNftCollection(collection)
+      .then((meta) => {
+        if (cancel) return;
+        setNftKnown(meta);
+        setNftKnownBusy(false);
+      })
+      .catch(() => {
+        if (cancel) return;
+        setNftKnown(null);
+        setNftKnownBusy(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [nftPick]);
+
+  const nftPicAsked = useRef(new Set<string>());
+  const nftPicFlight = useRef(new Set<string>());
+  const nftPicTries = useRef(new Map<string, number>());
+  useEffect(() => {
+    const items: { collection: string; tokenId: string }[] = [];
+    const add = (collection: string, tokenId: string) => {
+      const key = `${collection.toLowerCase()}:${tokenId}`;
+      if (nftPicAsked.current.has(key) || nftPicFlight.current.has(key)) return;
+      nftPicFlight.current.add(key);
+      items.push({ collection, tokenId });
+    };
+    const who = asAddress(account)?.toLowerCase() ?? "";
+    for (const shell of nftHolds) {
+      const mine = who !== "" && (shell.sender.toLowerCase() === who || shell.recipient.toLowerCase() === who);
+      if (mine || shell.note.startsWith(SHARE_MARK)) add(shell.collection, shell.tokenId.toString());
+    }
+    for (const deal of nftDeals) {
+      const owner = (sealOwners[deal.id] ?? "").toLowerCase();
+      const mine =
+        who !== "" &&
+        (deal.buyer.toLowerCase() === who ||
+          owner === who ||
+          nftRecords.some((record) => record.id === deal.id && record.seller === who));
+      if (mine || deal.note.startsWith(SHARE_MARK)) add(deal.collection, deal.sealId.toString());
+    }
+    if (!items.length) return;
+    let cancel = false;
+    let retry = false;
+    void (async () => {
+      for (let i = 0; i < items.length; i += 40) {
+        if (cancel) return;
+        const chunk = items.slice(i, i + 40);
+        try {
+          let rows = await nftCardImages({ data: { items: chunk } });
+          const missing = chunk.filter((item) => {
+            const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
+            return !rows.some((row) => row.key === key && row.image);
           });
-          setNftDeals(rows);
-          setSealOwners(owners);
+          if (missing.length) {
+            const again = await nftCardImages({ data: { items: missing } });
+            rows = [...rows, ...again];
+          }
+          if (cancel) {
+            for (const item of chunk) nftPicFlight.current.delete(`${item.collection.toLowerCase()}:${item.tokenId}`);
+            continue;
+          }
+          setNftPics((prev) => {
+            const next = { ...prev };
+            for (const row of rows) if (row.image) next[row.key] = row.image;
+            return next;
+          });
+          setNftNames((prev) => {
+            const next = { ...prev };
+            for (const row of rows) if (row.name) next[row.key] = row.name;
+            return next;
+          });
+          for (const item of chunk) {
+            const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
+            nftPicFlight.current.delete(key);
+            if (rows.some((row) => row.key === key && row.image)) {
+              nftPicAsked.current.add(key);
+              continue;
+            }
+            const tries = (nftPicTries.current.get(key) ?? 0) + 1;
+            nftPicTries.current.set(key, tries);
+            if (tries < 4) retry = true;
+            else nftPicAsked.current.add(key);
+          }
+        } catch {
+          for (const item of chunk) {
+            const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
+            nftPicFlight.current.delete(key);
+            const tries = (nftPicTries.current.get(key) ?? 0) + 1;
+            nftPicTries.current.set(key, tries);
+            if (tries < 4) retry = true;
+            else nftPicAsked.current.add(key);
+          }
+        }
+      }
+      if (retry && !cancel) window.setTimeout(() => setPicPulse((n) => n + 1), 2500);
+    })();
+    return () => {
+      cancel = true;
+      for (const item of items) nftPicFlight.current.delete(`${item.collection.toLowerCase()}:${item.tokenId}`);
+    };
+  }, [nftHolds, nftDeals, account, sealOwners, nftRecords, picPulse]);
+
+  useEffect(() => {
+    if (!account) {
+      setNftListReading(false);
+      return;
+    }
+    let cancel = false;
+    let settled = false;
+    setNftListReading(true);
+    const run = () => {
+      void readNftHolds((rows) => {
+        if (!cancel) setNftHolds((prev) => lockById(prev, rows));
+      })
+        .then((rows) => {
+          if (cancel) return;
+          setNftHolds((prev) => lockById(prev, rows));
+          if (!settled) {
+            settled = true;
+            setNftListReading(false);
+          }
         })
         .catch(() => {
-          if (cancel) return;
-          setNftDeals([]);
-          setSealOwners({});
+          if (cancel || settled) return;
+          window.setTimeout(() => {
+            if (!cancel && !settled) run();
+          }, 3000);
         });
     };
     run();
-    const timer = window.setInterval(run, 20_000);
+    const timer = window.setInterval(() => {
+      if (settled) run();
+    }, 20_000);
     return () => {
       cancel = true;
       window.clearInterval(timer);
     };
-  }, [formMode, account]);
+  }, [account]);
+
+  useEffect(() => {
+    if (!account) {
+      setDealListReading(false);
+      return;
+    }
+    let cancel = false;
+    let settled = false;
+    setDealListReading(true);
+    const run = () => {
+      void readNftDeals()
+        .then(async (rows) => {
+          if (cancel) return;
+          setNftDeals((prev) => keepDeals(prev, rows));
+          try {
+            const holders = await readSealHolders(rows, asAddress(account) ?? undefined);
+            if (cancel) return;
+            const owners: Record<number, string> = {};
+            rows.forEach((deal, index) => {
+              const holder = holders[index];
+              if (holder) owners[deal.id] = holder.toLowerCase();
+            });
+            setSealOwners((prev) => ({ ...prev, ...owners }));
+          } catch {
+            // The offer stays. The next pass can still find the holder.
+          }
+          if (!settled) {
+            settled = true;
+            setDealListReading(false);
+          }
+        })
+        .catch(() => {
+          if (cancel || settled) return;
+          window.setTimeout(() => {
+            if (!cancel && !settled) run();
+          }, 3000);
+        });
+    };
+    run();
+    const timer = window.setInterval(() => {
+      if (settled) run();
+    }, 20_000);
+    return () => {
+      cancel = true;
+      window.clearInterval(timer);
+    };
+  }, [account]);
+
+  useEffect(() => {
+    const collection = asAddress(nftCollection);
+    const picture = nftNumber.trim();
+    if (!collection || !/^\d+$/.test(picture)) {
+      setNftOffer(null);
+      setNftOfferBusy(false);
+      setNftOfferFault(picture && !/^\d+$/.test(picture) ? "Type the number on the picture." : "");
+      return;
+    }
+    let cancel = false;
+    setNftOfferBusy(true);
+    setNftOfferFault("");
+    const timer = window.setTimeout(() => {
+      void resolveNftOffer({ data: { collection, picture } })
+        .then((row) => {
+          if (cancel) return;
+          setNftOffer(row);
+          setNftOfferBusy(false);
+          const key = `${row.collection.toLowerCase()}:${row.tokenId}`;
+          setNftPics((prev) => ({ ...prev, [key]: row.image }));
+          if (row.name) setNftNames((prev) => ({ ...prev, [key]: row.name }));
+        })
+        .catch((err) => {
+          if (cancel) return;
+          setNftOffer(null);
+          setNftOfferBusy(false);
+          setNftOfferFault(err instanceof Error && err.message ? err.message : "Can't see that NFT.");
+        });
+    }, 400);
+    return () => {
+      cancel = true;
+      window.clearTimeout(timer);
+    };
+  }, [nftCollection, nftNumber]);
 
   useEffect(() => {
     if (communitySort !== "bag") return;
@@ -952,6 +1498,12 @@ function Home() {
   }, [boardSort, shells, quietBoxes, drips, pots]);
 
   useEffect(() => {
+    setReadingShells(true);
+    const timer = window.setTimeout(() => setReadingShells(false), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [account]);
+
+  useEffect(() => {
     const claimed = new Set(shells.filter((shell) => shell.claimed).map((shell) => shell.id));
     setEarlyIds((ids) => {
       const next = ids.filter((id) => !claimed.has(id));
@@ -970,19 +1522,24 @@ function Home() {
     }
     let cancel = false;
     let first = true;
+    let retry = 0;
     const run = async () => {
       const gen = shellsGen.current;
       try {
-        setBoard((prev) => (prev === "ready" || prev === "empty" ? prev : "loading"));
+        if (first) setBoard("loading");
         const rows = await readShells(addr, (batch) => {
-          if (!cancel && first && gen === shellsGen.current) setShells(batch);
+          if (!cancel && gen === shellsGen.current) setShells((prev) => lockById(prev, batch));
         });
         if (cancel || gen !== shellsGen.current) return;
-        setShells((prev) => mergeFresh(prev, rows));
+        setShells((prev) => lockById(prev, rows));
         setBoard(rows.length ? "ready" : "empty");
+        setShellsLoaded(true);
         first = false;
       } catch {
-        if (!cancel) setBoard("error");
+        if (!cancel) setBoard((prev) => (prev === "ready" ? prev : "error"));
+        if (!cancel) retry = window.setTimeout(() => void run(), 4000);
+      } finally {
+        first = false;
       }
     };
     void run();
@@ -990,6 +1547,7 @@ function Home() {
     return () => {
       cancel = true;
       window.clearInterval(timer);
+      window.clearTimeout(retry);
     };
   }, []);
 
@@ -999,9 +1557,9 @@ function Home() {
     const run = async () => {
       try {
         const rows = await readQuietBoxes((batch) => {
-          if (!cancel && first) setQuietBoxes(batch);
+          if (!cancel && first) setQuietBoxes((prev) => lockById(prev, batch));
         });
-        if (!cancel) setQuietBoxes(rows);
+        if (!cancel) setQuietBoxes((prev) => lockById(prev, rows));
       } catch {
         // Shells still load if the quiet contract cannot be read.
       } finally {
@@ -1025,9 +1583,9 @@ function Home() {
     const run = async () => {
       try {
         const rows = await readDripBoxes((batch) => {
-          if (!cancel && first) setDrips(batch);
+          if (!cancel && first) setDrips((prev) => lockDrips(prev, batch));
         });
-        if (!cancel) setDrips(rows);
+        if (!cancel) setDrips((prev) => lockDrips(prev, rows));
       } catch {
         // Shells still load if the drip contract cannot be read.
       } finally {
@@ -1051,9 +1609,9 @@ function Home() {
     const run = async () => {
       try {
         const rows = await readPots((batch) => {
-          if (!cancel && first) setPots(batch);
+          if (!cancel && first) setPots((prev) => lockPots(prev, batch));
         });
-        if (!cancel) setPots(rows);
+        if (!cancel) setPots((prev) => lockPots(prev, rows));
       } catch {
         // Shells still load if the pot contract cannot be read.
       } finally {
@@ -1090,7 +1648,7 @@ function Home() {
   async function connect() {
     dropped.current = false;
     const next = await requestAccounts();
-    setAccount(next);
+    rememberAccount(next);
     setChainId(await currentChainId());
     attachWatch();
     return next;
@@ -1099,6 +1657,8 @@ function Home() {
   async function disconnect() {
     dropped.current = true;
     setAccount("");
+    setNftListReading(false);
+    setDealListReading(false);
     const eth = (window as Window & { ethereum?: { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
     try {
       await eth?.request({
@@ -1139,7 +1699,7 @@ function Home() {
     const gen = shellsGen.current;
     const rows = await readShells(shellsAddress);
     if (gen !== shellsGen.current) return;
-    setShells((prev) => mergeFresh(prev, rows));
+    setShells((prev) => lockById(prev, rows));
     setBoard(rows.length ? "ready" : "empty");
   }
 
@@ -1457,7 +2017,8 @@ function Home() {
           note: stored,
           onStatus: setStatus,
         });
-        setQuietBoxes(await readQuietBoxes());
+        const quietRows = await readQuietBoxes();
+        setQuietBoxes((prev) => lockById(prev, quietRows));
       }
       setInheritAmount("");
       setInheritNote("");
@@ -1516,7 +2077,7 @@ function Home() {
         onStatus: setStatus,
       });
       const rows = await readDripBoxes();
-      setDrips(rows);
+      setDrips((prev) => lockDrips(prev, rows));
       if (title) {
         const created = rows
           .filter((box) => !known.has(box.id) && box.sender.toLowerCase() === signer.toLowerCase())
@@ -1590,7 +2151,8 @@ function Home() {
         note: message,
         onStatus: setStatus,
       });
-      setPots(await readPots());
+      const potRows = await readPots();
+      setPots((prev) => lockPots(prev, potRows));
       setSteadyPot("");
       setSteadyNote("");
       setSteadyTitle("");
@@ -1613,7 +2175,8 @@ function Home() {
       }
       await dripClaim(signer, id, home, setStatus);
       setStatus("");
-      setDrips(await readDripBoxes());
+      const rows = await readDripBoxes();
+      setDrips((prev) => patchDrip(prev, rows, id, home));
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -1632,7 +2195,8 @@ function Home() {
       }
       await potClaim(signer, id, home, setStatus);
       setStatus("");
-      setPots(await readPots());
+      const rows = await readPots();
+      setPots((prev) => patchPot(prev, rows, id, home));
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -1652,7 +2216,8 @@ function Home() {
       const act = kind === "checkIn" ? quietCheckIn : kind === "cancel" ? quietCancel : quietClaim;
       await act(signer, id, setStatus);
       setStatus("");
-      setQuietBoxes(await readQuietBoxes());
+      const rows = await readQuietBoxes();
+      setQuietBoxes((prev) => patchById(prev, rows, id));
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -1663,17 +2228,16 @@ function Home() {
   async function refreshNftDeals() {
     try {
       const rows = await readNftDeals();
-      const holders = await readSealHolders(rows);
+      const holders = await readSealHolders(rows, asAddress(account) ?? undefined);
       const owners: Record<number, string> = {};
       rows.forEach((deal, index) => {
         const holder = holders[index];
         if (holder) owners[deal.id] = holder.toLowerCase();
       });
-      setNftDeals(rows);
-      setSealOwners(owners);
+      setNftDeals((prev) => keepDeals(prev, rows));
+      setSealOwners((prev) => ({ ...prev, ...owners }));
     } catch {
-      setNftDeals([]);
-      setSealOwners({});
+      // Keep the offers already on the board.
     }
   }
 
@@ -1682,8 +2246,8 @@ function Home() {
     setStatus("");
     setBusy(true);
     try {
-      if (!/^\d+$/.test(nftSeal.trim())) {
-        setNftLockFault("Enter a seal id.");
+      if (!nftOffer) {
+        setNftLockFault(nftOfferBusy ? "Reading this NFT." : nftOfferFault || "Paste a collection and the NFT number.");
         return;
       }
       if (!nftAmount.trim() || !(Number(nftAmount.trim()) > 0)) {
@@ -1691,7 +2255,8 @@ function Home() {
         return;
       }
       let payment: `0x${string}` | undefined;
-      if (!nftMon) {
+      if (nftPay === "monchel") payment = MONCHEL;
+      else if (nftPay === "paste") {
         const pasted = asAddress(nftPaste);
         if (!pasted || nftTokenReading || !nftPreview || nftPreview.address !== pasted) {
           setNftLockFault(
@@ -1716,18 +2281,22 @@ function Home() {
         setNftLockFault("Connect a wallet.");
         return;
       }
+      const collection = nftOffer.collection;
       await createNftDeal({
         account: signer,
-        sealId: BigInt(nftSeal.trim()),
+        collection,
+        sealId: BigInt(nftOffer.tokenId),
         amountText: nftAmount,
         deadline,
-        note: nftNote,
+        note: boardNote(nftNote, nftShare),
         payment,
         onStatus: setStatus,
       });
-      setNftSeal("");
       setNftAmount("");
-      setNftMon(true);
+      setNftCollection("");
+      setNftNumber("");
+      setNftOffer(null);
+      setNftPay("paste");
       setNftPaste("");
       setNftPreview(null);
       setNftTokenFault("");
@@ -1743,6 +2312,85 @@ function Home() {
     }
   }
 
+  async function onNftHold() {
+    setNftLockFault("");
+    setStatus("");
+    setBusy(true);
+    try {
+      if (!nftPick) {
+        setNftLockFault("Pick an NFT.");
+        return;
+      }
+      const unlockMs = new Date(nftHoldUnlock).getTime();
+      if (!Number.isFinite(unlockMs)) {
+        setNftLockFault("Enter an unlock time.");
+        return;
+      }
+      const unlockTime = BigInt(Math.floor(unlockMs / 1000));
+      if (unlockTime < BigInt(Math.floor(Date.now() / 1000)) + 3600n) {
+        setNftLockFault("Unlock must be at least 1 hour ahead.");
+        return;
+      }
+      const signer = account ? asAddress(account) : await connect();
+      if (!signer) {
+        setNftLockFault("Connect a wallet.");
+        return;
+      }
+      const recipient = nftHoldWho === "me" ? signer : asAddress(nftHoldTo);
+      if (!recipient) {
+        setNftLockFault("Enter a recipient.");
+        return;
+      }
+      const collection = asAddress(nftPick.collection);
+      if (!collection) {
+        setNftLockFault("Pick an NFT.");
+        return;
+      }
+      await createNftHold({
+        account: signer,
+        collection,
+        tokenId: BigInt(nftPick.tokenId),
+        recipient,
+        unlockTime,
+        note: boardNote(nftHoldNote, nftShare),
+        onStatus: setStatus,
+      });
+      setNftPick(null);
+      setNftHoldNote("");
+      setNftLockFault("");
+      setStatus("");
+      const holdRows = await readNftHolds();
+      setNftHolds((prev) => lockById(prev, holdRows));
+    } catch (err) {
+      setStatus("");
+      setNftLockFault(nftReason(err).trim() || "The call reverted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onNftHoldClaim(id: number) {
+    setNftHoldFault(null);
+    setStatus("");
+    setBusy(true);
+    try {
+      const signer = account ? asAddress(account) : await connect();
+      if (!signer) {
+        setNftHoldFault({ id, text: "Connect a wallet." });
+        return;
+      }
+      await claimNftHold(signer, id, setStatus);
+      setStatus("");
+      const rows = await readNftHolds();
+      setNftHolds((prev) => patchById(prev, rows, id));
+    } catch (err) {
+      setStatus("");
+      setNftHoldFault({ id, text: nftReason(err).trim() || "The call reverted." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function onNftSell(deal: NftDeal) {
     setNftFault(null);
     setStatus("");
@@ -1753,9 +2401,12 @@ function Home() {
         setNftFault({ id: deal.id, text: "Connect a wallet." });
         return;
       }
-      await transferNftSeal(signer, deal.collection, deal.sealId, deal.id, setStatus);
+      await transferNftSeal(signer, deal, setStatus);
       rememberNftSale(signer, deal);
       setNftRecords(readNftRecords());
+      setNftDeals((prev) => prev.map((row) => (row.id === deal.id ? { ...row, sold: true } : row)));
+      setBoardTab("escrow");
+      setEscrowKind("all");
       setStatus("");
       setNftFault(null);
       await refreshNftDeals();
@@ -1778,7 +2429,12 @@ function Home() {
         setNftFault({ id, text: "Connect a wallet." });
         return;
       }
-      await collectNftDeal(signer, id, setStatus);
+      const deal = nftDeals.find((row) => row.id === id);
+      if (!deal) {
+        setNftFault({ id, text: "That offer is not on the board." });
+        return;
+      }
+      await collectNftDeal(signer, deal, setStatus);
       setStatus("");
       setNftFault(null);
       await refreshNftDeals();
@@ -1801,9 +2457,17 @@ function Home() {
         setNftFault({ id, text: "Connect a wallet." });
         return;
       }
-      await cancelNftDeal(signer, id, setStatus);
+      const deal = nftDeals.find((row) => row.id === id);
+      if (!deal) {
+        setNftFault({ id, text: "That offer is not on the board." });
+        return;
+      }
+      await cancelNftDeal(signer, deal, setStatus);
       setStatus("");
       setNftFault(null);
+      setNftDeals((prev) => prev.map((row) => (row.id === id ? { ...row, cancelled: true } : row)));
+      setBoardTab("escrow");
+      setEscrowKind("all");
       await refreshNftDeals();
     } catch (err) {
       setStatus("");
@@ -1841,7 +2505,7 @@ function Home() {
         return next;
       });
       const rows = await readShells(shellsAddress);
-      setShells(rows);
+      setShells((prev) => patchById(prev, rows, id));
       setBoard(rows.length ? "ready" : "empty");
     } catch (err) {
       const shell = shells.find((row) => row.id === id);
@@ -1867,7 +2531,7 @@ function Home() {
           const again = asAddress(SHELLS_ADDRESS);
           if (again) {
             const rows = await readShells(again);
-            setShells(rows);
+            setShells((prev) => patchById(prev, rows, id));
             setBoard(rows.length ? "ready" : "empty");
           }
         }
@@ -1886,6 +2550,7 @@ function Home() {
     ? shells.filter((shell) => shell.sender.toLowerCase() === me || shell.recipient.toLowerCase() === me)
     : [];
   const boardShown = visible.filter((shell) => {
+    if (boardTab === "escrow") return false;
     if (boardTab === "active") return !shell.claimed;
     if (boardTab === "claimed") return shell.claimed;
     return true;
@@ -1894,6 +2559,7 @@ function Home() {
     ? quietBoxes.filter((box) => {
         const mine = box.sender.toLowerCase() === me || box.recipient.toLowerCase() === me;
         if (!mine) return false;
+        if (boardTab === "escrow") return false;
         if (boardTab === "active") return !box.settled;
         if (boardTab === "claimed") return box.settled;
         return true;
@@ -1904,6 +2570,7 @@ function Home() {
         const mine = box.sender.toLowerCase() === me || box.recipient.toLowerCase() === me;
         if (!mine) return false;
         const done = box.claimed >= box.amount;
+        if (boardTab === "escrow") return false;
         if (boardTab === "active") return !done;
         if (boardTab === "claimed") return done;
         return true;
@@ -1914,6 +2581,7 @@ function Home() {
         const mine = box.sender.toLowerCase() === me || box.recipient.toLowerCase() === me;
         if (!mine) return false;
         const done = box.claimed >= box.amount;
+        if (boardTab === "escrow") return false;
         if (boardTab === "active") return !done;
         if (boardTab === "claimed") return done;
         return true;
@@ -1923,13 +2591,49 @@ function Home() {
     const dated = isDateInherit(shell.note);
     if (boardKind === "hold") return !shellTitle(shell.note).startsWith(VEST_MARK) && !dated;
     if (boardKind === "vest") return shellTitle(shell.note).startsWith(VEST_MARK);
-    if (boardKind === "drip") return false;
+    if (boardKind === "drip" || boardKind === "nft") return false;
     if (boardKind === "inherit") return dated;
     return true;
   });
   const boardQuiet = boardKind === "all" || boardKind === "inherit" ? quietShown : [];
   const boardDrip = boardKind === "all" || boardKind === "drip" ? dripShown : [];
   const boardPots = boardKind === "all" || boardKind === "drip" ? potShown : [];
+  const nftHoldShown = me
+    ? nftHolds.filter((shell) => {
+        const mine = shell.sender.toLowerCase() === me || shell.recipient.toLowerCase() === me;
+        if (!mine) return false;
+        if (boardTab === "escrow") return false;
+        if (boardTab === "active") return !shell.claimed;
+        if (boardTab === "claimed") return shell.claimed;
+        return true;
+      })
+    : [];
+  const boardNft = boardKind === "all" || boardKind === "hold" || boardKind === "nft" ? nftHoldShown : [];
+  const showShellError =
+    board === "error" &&
+    !readingShells &&
+    shells.length + quietBoxes.length + drips.length + pots.length + nftHolds.length + nftDeals.length === 0;
+  const boardEscrow =
+    me && (boardTab === "escrow" || ((boardTab === "all" || boardTab === "active") && (boardKind === "all" || boardKind === "nft")))
+      ? nftDeals.filter((deal) => {
+          const owner = (sealOwners[deal.id] ?? "").toLowerCase();
+          const isBuyer = deal.buyer.toLowerCase() === me;
+          const isHolder = owner === me;
+          const soldByMe = nftRecords.some((record) => record.id === deal.id && record.seller === me);
+          const involved = isBuyer || soldByMe || (isHolder && (!deal.sold || deal.cancelled));
+          if (!involved) return false;
+          const sold = soldByMe && !isBuyer && !deal.cancelled;
+          const purchased = isBuyer && deal.collected && !deal.cancelled;
+          if (boardTab === "escrow") {
+            if (escrowKind === "purchased") return purchased;
+            if (escrowKind === "sold") return sold;
+            if (escrowKind === "cancelled") return deal.cancelled;
+            return true;
+          }
+          if (boardTab === "active") return !deal.cancelled && !deal.collected && !sold;
+          return true;
+        })
+      : [];
   const boardCards = [
     ...(boardSort === "claim"
       ? []
@@ -1963,6 +2667,20 @@ function Home() {
       card: "shell" as const,
       shell,
     })),
+    ...boardNft.map((shell) => ({
+      at: arrivalAt("nft", shell.id),
+      when: shell.unlockTime,
+      id: shell.id,
+      card: "nft" as const,
+      nft: shell,
+    })),
+    ...boardEscrow.map((deal) => ({
+      at: arrivalAt("deal", deal.id),
+      when: deal.deadline,
+      id: deal.id,
+      card: "deal" as const,
+      deal,
+    })),
   ].sort(
     boardSort === "claim"
       ? (a, b) => a.when - b.when || a.id - b.id
@@ -1970,8 +2688,12 @@ function Home() {
         ? (a, b) => b.when - a.when || b.id - a.id
         : boardSort === "bag" && boardBagReady
         ? (a, b) => {
-            const valueA = cardBagValue(a.card === "shell" ? a.shell : a.box, boardBagPrices);
-            const valueB = cardBagValue(b.card === "shell" ? b.shell : b.box, boardBagPrices);
+            const valueOf = (item: (typeof a)) => {
+              if (item.card === "nft" || item.card === "deal") return null;
+              return item.card === "shell" ? cardBagValue(item.shell, boardBagPrices) : cardBagValue(item.box, boardBagPrices);
+            };
+            const valueA = valueOf(a);
+            const valueB = valueOf(b);
             if (valueA == null && valueB == null) return b.id - a.id;
             if (valueA == null) return 1;
             if (valueB == null) return -1;
@@ -1983,35 +2705,75 @@ function Home() {
   const community = shells.filter((shell) => shell.note.startsWith(SHARE_MARK));
   const communityShown = community
     .filter((shell) => {
+      if (communityTab === "escrow") return false;
       if (communityTab === "active") return !shell.claimed;
       if (communityTab === "claimed") return shell.claimed;
       return true;
     })
     .filter((shell) => {
-      if (communityKind === "holders") return !shellTitle(shell.note).startsWith(VEST_MARK);
+      const dated = isDateInherit(shell.note);
+      if (communityKind === "hold") return !shellTitle(shell.note).startsWith(VEST_MARK) && !dated;
       if (communityKind === "vest") return shellTitle(shell.note).startsWith(VEST_MARK);
+      if (communityKind === "drip" || communityKind === "nft") return false;
+      if (communityKind === "inherit") return dated;
       return true;
     });
-  const communityCards = communityShown
-    .map((shell) => ({ at: shell.createdAt, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell }))
-    .sort(
+  const communityNft = nftHolds.filter((shell) => {
+    if (!shell.note.startsWith(SHARE_MARK)) return false;
+    if (communityTab === "escrow") return false;
+    if (communityKind !== "all" && communityKind !== "hold" && communityKind !== "nft") return false;
+    if (communityTab === "active") return !shell.claimed;
+    if (communityTab === "claimed") return shell.claimed;
+    return true;
+  });
+  const communityDeals = nftDeals.filter((deal) => {
+    if (!deal.note.startsWith(SHARE_MARK)) return false;
+    const sold = deal.sold && !deal.cancelled;
+    const purchased = deal.collected && !deal.cancelled;
+    if (communityTab === "escrow") {
+      if (communityEscrowKind === "purchased") return purchased;
+      if (communityEscrowKind === "sold") return sold;
+      if (communityEscrowKind === "cancelled") return deal.cancelled;
+      return true;
+    }
+    if (communityKind !== "all" && communityKind !== "nft") return false;
+    if (communityTab === "active") return !deal.cancelled && !deal.collected && !sold;
+    if (communityTab === "claimed") return false;
+    return true;
+  });
+  const communityCards = [
+    ...communityShown.map((shell) => ({ at: shell.createdAt, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell })),
+    ...communityNft.map((shell) => ({ at: null as number | null, when: shell.unlockTime, id: shell.id, card: "nft" as const, nft: shell })),
+    ...communityDeals.map((deal) => ({ at: null as number | null, when: deal.deadline, id: deal.id, card: "deal" as const, deal })),
+  ].sort(
       communitySort === "claim"
         ? (a, b) => a.when - b.when || a.id - b.id
         : communitySort === "lock"
           ? (a, b) => b.when - a.when || b.id - a.id
           : communitySort === "bag" && bagReady
           ? (a, b) => {
-              const priceA = bagPrices[bagToken(a.shell.token)];
-              const priceB = bagPrices[bagToken(b.shell.token)];
-              const valueA = priceA == null ? null : bagUsd(a.shell.amount, a.shell.decimals, priceA);
-              const valueB = priceB == null ? null : bagUsd(b.shell.amount, b.shell.decimals, priceB);
+              const left = a.card === "shell" ? a.shell : null;
+              const right = b.card === "shell" ? b.shell : null;
+              const priceA = left ? bagPrices[bagToken(left.token)] : null;
+              const priceB = right ? bagPrices[bagToken(right.token)] : null;
+              const valueA = left && priceA != null ? bagUsd(left.amount, left.decimals, priceA) : null;
+              const valueB = right && priceB != null ? bagUsd(right.amount, right.decimals, priceB) : null;
               if (valueA == null && valueB == null) return b.id - a.id;
               if (valueA == null) return 1;
               if (valueB == null) return -1;
               if (valueA !== valueB) return valueB - valueA;
               return b.id - a.id;
             }
-          : byShellAge(communitySort === "bag" ? "new" : communitySort),
+          : (a, b) => {
+              const age = byShellAge(communitySort === "bag" ? "new" : communitySort);
+              const nftA = a.card !== "shell" && a.at == null;
+              const nftB = b.card !== "shell" && b.at == null;
+              if (nftA || nftB) {
+                if (nftA && nftB) return communitySort === "old" ? a.id - b.id : b.id - a.id;
+                return communitySort === "old" ? (nftA ? 1 : -1) : nftA ? -1 : 1;
+              }
+              return age(a, b);
+            },
     );
   const amountValue = Number(amount.trim());
   const shellReady = Number.isFinite(amountValue) && amountValue > 0;
@@ -2091,7 +2853,10 @@ function Home() {
         </div>
         <p className={noteText ? "mt-1 text-base text-fg tabular-nums" : "text-lg text-fg tabular-nums"}>{amountLabel}</p>
         <p className="addr mt-1 text-sm text-muted">From {shortAddr(shell.sender)}</p>
-        <p className="addr mt-1 text-sm text-muted">to {shortAddr(shell.recipient)}</p>
+        <p className="addr mt-1 text-sm text-muted">
+          to {shortAddr(shell.recipient)}
+          {!dated && now < shell.unlockTime * 1000 ? <span className="deal-cancelled"> - Locked</span> : null}
+        </p>
         <p className={shell.claimed ? "unlocked-line" : "unlocks-line"}>
           {shell.claimed ? "Unlocked" : dated ? "Claimable" : "Unlocks"} - {formatWhen(shell.unlockTime)}
         </p>
@@ -2123,22 +2888,6 @@ function Home() {
             </svg>
             Community
           </p>
-        ) : null}
-        {!dated && now < shell.unlockTime * 1000 ? (
-          <div className="locked-row">
-            <button
-              type="button"
-              className="btn-locked"
-              onClick={() => {
-                setToast("Uncrackable until timer ends");
-                if (toastTimer.current) window.clearTimeout(toastTimer.current);
-                toastTimer.current = window.setTimeout(() => setToast(""), 2400);
-              }}
-            >
-              Locked
-            </button>
-            {rawTitle.startsWith(VEST_MARK) ? null : <p className="uncrackable text-sm">Uncrackable until timer ends</p>}
-          </div>
         ) : null}
         {canClaim ? (
           <button
@@ -2351,8 +3100,209 @@ function Home() {
     );
   }
 
+  function nftPic(collection: string, tokenId: string, className = "nft-shell-img") {
+    const key = `${collection.toLowerCase()}:${tokenId}`;
+    const src = nftPics[key];
+    if (!src) return null;
+    return (
+      <img
+        className={className}
+        src={src}
+        alt=""
+        onError={() => {
+          const tries = (nftPicTries.current.get(key) ?? 0) + 1;
+          nftPicTries.current.set(key, tries);
+          nftPicAsked.current.delete(key);
+          setNftPics((prev) => {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+          if (tries < 4) setPicPulse((n) => n + 1);
+        }}
+      />
+    );
+  }
+
+  function nftHoldCard(shell: NftHoldRow) {
+    const shared = shell.note.startsWith(SHARE_MARK);
+    const noteText = shared ? shell.note.slice(SHARE_MARK.length) : shell.note;
+    const isRecipient = me !== "" && shell.recipient.toLowerCase() === me;
+    const locked = isRecipient && !shell.claimed && now < shell.unlockTime * 1000;
+    const canClaim = isRecipient && !shell.claimed && !locked;
+    const title = `${shell.name} #${shell.tokenId.toString()}`;
+    const kind = shell.sender.toLowerCase() === shell.recipient.toLowerCase() ? "Hold" : "Hold - For a fren";
+    const lockLine = `${title} locked until ${formatWhen(shell.unlockTime)}.`;
+    const shellUrl = "https://www.shellup.io";
+    const shareText = [title, noteText, lockLine, shellUrl].filter((line) => line.trim()).join("\n");
+    const telegramText = [title, noteText, lockLine].filter((line) => line.trim()).join("\n");
+    const picture = nftPics[`${shell.collection.toLowerCase()}:${shell.tokenId.toString()}`] ?? "";
+    return (
+      <article className="shell" key={`hold-${shell.id}`}>
+        {shell.claimed ? <p className="claimed-stamp">CLAIMED</p> : null}
+        <div className="nft-shell-row">
+          <div className="nft-shell-copy">
+            <p className="uncrackable text-sm">
+              {shell.sender.toLowerCase() === shell.recipient.toLowerCase() ? "Hold 💎" : "Fren hold 💎"}
+            </p>
+            <p className="note shell-title text-lg font-medium">
+              {shell.name} #{shell.tokenId.toString()}
+            </p>
+            {noteText ? <p className="shell-note">{noteText}</p> : null}
+            {shared ? <p className="community-mark">Public</p> : null}
+            <p className="addr mt-1 text-sm text-muted">From {shortAddr(shell.sender)}</p>
+            <p className="addr mt-1 text-sm text-muted">
+              to {shortAddr(shell.recipient)}
+              {locked ? <span className="deal-cancelled"> - Locked</span> : null}
+            </p>
+            <p className={shell.claimed ? "unlocked-line" : "unlocks-line"}>
+              {shell.claimed ? "Unlocked" : "Unlocks"} - {formatWhen(shell.unlockTime)}
+            </p>
+            {canClaim ? (
+              <button
+                type="button"
+                className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
+                disabled={busy}
+                onClick={() => void onNftHoldClaim(shell.id)}
+              >
+                Claim
+              </button>
+            ) : null}
+            {nftHoldFault?.id === shell.id ? <p className="mt-2 text-sm text-fg">{nftHoldFault.text}</p> : null}
+          </div>
+          {nftPic(shell.collection, shell.tokenId.toString(), "nft-shell-thumb")}
+        </div>
+        <div className="shell-share-row">
+          <button
+            type="button"
+            className="shell-share"
+            onClick={() => {
+              void navigator.clipboard?.writeText(shareText).catch(() => {
+                // Copy can fail. Still try the sheet. Do not post anywhere else.
+              });
+              const nav = navigator as Navigator & { share?: (data: { text: string }) => Promise<void> };
+              if (typeof nav.share === "function") {
+                void nav.share({ text: shareText }).catch(() => {
+                  // Closed the sheet. Do not post anywhere else.
+                });
+                return;
+              }
+              setToast("Copied");
+              if (toastTimer.current) window.clearTimeout(toastTimer.current);
+              toastTimer.current = window.setTimeout(() => setToast(""), 1000);
+            }}
+          >
+            Share
+          </button>
+          <a
+            className="shell-share shell-share-wide"
+            href={`https://x.com/intent/post?text=${encodeURIComponent(shareText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            X
+          </a>
+          <a
+            className="shell-share shell-share-wide"
+            href={`https://t.me/share/url?url=${encodeURIComponent(shellUrl)}&text=${encodeURIComponent(telegramText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Telegram
+          </a>
+          <button
+            type="button"
+            className="shell-share"
+            onClick={() => {
+              void (async () => {
+                const inline = picture.startsWith("data:") ? picture : picture ? await nftPictureData({ data: { url: picture } }).catch(() => "") : "";
+                const canvas = await paintNftSharePlate(kind, shell.name || title, `#${shell.tokenId.toString()}`, formatWhen(shell.unlockTime), shell.claimed, shell.id, inline);
+                setSharePic({ id: `nft-${shell.id}`, url: canvas.toDataURL("image/png") });
+              })();
+            }}
+          >
+            Save image
+          </button>
+        </div>
+      </article>
+    );
+  }
+
+  function nftDealCard(deal: NftDeal) {
+    const noteText = deal.note.startsWith(SHARE_MARK) ? deal.note.slice(SHARE_MARK.length) : deal.note;
+    const isBuyer = me !== "" && deal.buyer.toLowerCase() === me;
+    const owner = (sealOwners[deal.id] ?? "").toLowerCase();
+    const isHolder = me !== "" && owner === me;
+    const soldByMe = me !== "" && nftRecords.some((record) => record.id === deal.id && record.seller === me);
+    const open = !deal.sold && !deal.cancelled;
+    const key = `${deal.collection.toLowerCase()}:${deal.sealId.toString()}`;
+    const title = nftNames[key] || `#${deal.sealId.toString()}`;
+    return (
+      <article className="shell" key={`deal-${deal.id}`}>
+        {deal.cancelled ? <p className="claimed-stamp">CANCELLED</p> : null}
+        {deal.collected && isBuyer ? <p className="claimed-stamp">CLAIMED</p> : null}
+        {deal.sold && !isBuyer && !deal.cancelled ? <p className="claimed-stamp">SOLD</p> : null}
+        <div className="nft-shell-row nft-offer-row">
+          <div className="nft-shell-copy">
+            <p className="uncrackable text-sm">Escrow</p>
+            <p className="note shell-title text-lg font-medium">{title}</p>
+            {noteText ? <p className="shell-note">{noteText}</p> : null}
+            {deal.note.startsWith(SHARE_MARK) ? <p className="community-mark">Public</p> : null}
+            <p className="mt-1 text-base text-fg tabular-nums">
+              {formatAmount(deal.amount, deal.decimals)} {deal.symbol}
+            </p>
+            <p className="unlocks-line">Deadline - {formatWhen(deal.deadline)}</p>
+            <p className="addr mt-1 text-sm text-muted">
+              Buyer {shortAddr(deal.buyer)}
+              {deal.cancelled && isBuyer ? <span className="deal-cancelled-note"> - You cancelled</span> : null}
+              {deal.cancelled && (isHolder || soldByMe) && !isBuyer ? <span className="deal-cancelled-note"> - Buyer cancelled</span> : null}
+            </p>
+          </div>
+          {nftPic(deal.collection, deal.sealId.toString(), "nft-shell-thumb")}
+        </div>
+        {open && isBuyer ? (
+          <button
+            type="button"
+            className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
+            disabled={busy}
+            onClick={() => void onNftCancel(deal.id)}
+          >
+            Cancel
+          </button>
+        ) : null}
+        {deal.sold && !deal.collected && !deal.cancelled && isBuyer ? (
+          <button
+            type="button"
+            className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
+            disabled={busy}
+            onClick={() => void onNftCollect(deal.id)}
+          >
+            Claim NFT
+          </button>
+        ) : null}
+        {open && isHolder && !isBuyer && deal.deadline * 1000 > Date.now() ? (
+          <button
+            type="button"
+            className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
+            disabled={busy}
+            onClick={() => void onNftSell(deal)}
+          >
+            Accept offer
+          </button>
+        ) : null}
+        {open && isHolder && !isBuyer && deal.deadline * 1000 <= Date.now() ? (
+          <p className="mt-3 text-sm text-fg">Missed sell window</p>
+        ) : null}
+        {nftFault?.id === deal.id ? <p className="mt-2 text-sm text-fg">{nftFault.text}</p> : null}
+      </article>
+    );
+  }
+
   return (
-    <main className="page">
+    <>
+      {showEntry ? <MonchelEntry onReveal={() => setPageIn(true)} onDone={() => setShowEntry(false)} /> : null}
+      <main className={pageIn ? "page intro-in" : "page intro-pending"}>
       <header>
         <div className="head-row">
           <a
@@ -2405,6 +3355,9 @@ function Home() {
             <button type="button" aria-pressed={formMode === "hold"} onClick={() => setFormMode("hold")}>
               Hold
             </button>
+            <button type="button" aria-pressed={formMode === "nft"} onClick={() => setFormMode("nft")}>
+              NFTs
+            </button>
             <button type="button" aria-pressed={formMode === "vest"} onClick={() => {
               setVestMon(false);
               setFormMode("vest");
@@ -2417,12 +3370,9 @@ function Home() {
             <button type="button" aria-pressed={formMode === "inherit"} onClick={() => setFormMode("inherit")}>
               Inheritance
             </button>
-            <button type="button" aria-pressed={formMode === "nft"} onClick={() => setFormMode("nft")}>
-              Test NFT
-            </button>
           </div>
           <h2 id="shell-up-title" className="text-lg font-medium text-fg">
-            Shell Up Funds
+            {formMode === "nft" ? "Shell Up an NFT" : "Shell Up Funds"}
           </h2>
           {formMode === "inherit" ? (
             <p className="funds-lead">If I go quiet, this goes to them. Not before.</p>
@@ -2436,7 +3386,10 @@ function Home() {
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (formMode === "nft") void onNftLock();
+              if (formMode === "nft") {
+                if (nftKind === "hold") void onNftHold();
+                else void onNftLock();
+              }
               else if (formMode === "hold") void onShellUp();
               else if (formMode === "vest") {
                 if (vestMode === "one") void onVestOne();
@@ -3382,6 +4335,118 @@ function Home() {
             </div>
             ) : formMode === "nft" ? (
             <div key="nft">
+              <div className="seg mt-4" role="group" aria-label="NFT">
+                <button type="button" aria-pressed={nftKind === "hold"} onClick={() => setNftKind("hold")}>
+                  Hold
+                </button>
+                <button type="button" aria-pressed={nftKind === "escrow"} onClick={() => setNftKind("escrow")}>
+                  Escrow
+                </button>
+              </div>
+              <p className="funds-lead">
+                {nftKind === "hold"
+                  ? "Lock one NFT until a date. Only the recipient can take it out."
+                  : "Lock payment for an NFT you already agreed to buy. You can cancel until they accept, and the payment comes back."}
+              </p>
+              {nftKind === "hold" ? (
+                <div key="nft-hold">
+              <div className="field">
+                <span className="text-sm text-muted">Your NFTs (Select one)</span>
+                {!account ? <span className="text-sm text-muted">Connect a wallet to see them.</span> : null}
+                {nftPickBusy ? <span className="text-sm text-muted">Looking up your NFTs.</span> : null}
+                {nftPickFault ? <span className="text-sm text-fg">{nftPickFault}</span> : null}
+                {account && !nftPickBusy && !nftPickFault && walletNfts.length === 0 ? (
+                  <span className="text-sm text-muted">No NFTs in this wallet.</span>
+                ) : null}
+                {walletNfts.length ? (
+                  <div className="nft-pick" role="listbox" aria-label="Pick one NFT">
+                    {walletNfts.map((nft) => {
+                      const on = nftPick?.collection === nft.collection && nftPick.tokenId === nft.tokenId;
+                      return (
+                        <button
+                          type="button"
+                          key={`${nft.collection}:${nft.tokenId}`}
+                          className="nft-card"
+                          aria-pressed={on}
+                          onClick={() => setNftPick(on ? null : nft)}
+                        >
+                          {nft.image ? (
+                            <img className="nft-card-img" src={nft.image} alt="" />
+                          ) : (
+                            <span className="nft-card-img nft-card-blank" />
+                          )}
+                          <span className="nft-card-name">{nft.name}</span>
+                          <span className="nft-card-id">#{nft.tokenId}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {nftPick ? (
+                  <div className="nft-known">
+                    {nftPick.image ? <img className="nft-known-img" src={nftPick.image} alt="" /> : null}
+                    <div>
+                      <p className="text-base text-fg">
+                        {nftKnownBusy ? "Reading this collection." : nftKnown?.name || nftPick.name} #{nftPick.tokenId}
+                      </p>
+                      {nftKnown?.symbol ? <p className="text-sm text-muted">{nftKnown.symbol}</p> : null}
+                      <p className="addr text-sm text-muted">{nftPick.collection}</p>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+                  <div className="seg mt-4" role="group" aria-label="Who receives this NFT">
+                    <button type="button" aria-pressed={nftHoldWho === "me"} onClick={() => setNftHoldWho("me")}>
+                      Me
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={nftHoldWho === "fren"}
+                      onClick={() => {
+                        setNftHoldWho("fren");
+                        setNftHoldTo("");
+                      }}
+                    >
+                      A Fren
+                    </button>
+                  </div>
+                  {nftHoldWho === "fren" ? (
+                    <label className="field">
+                      <span className="text-sm text-muted">Recipient</span>
+                      <input
+                        className="control addr"
+                        value={nftHoldTo}
+                        spellCheck={false}
+                        autoComplete="off"
+                        placeholder="0x…"
+                        onChange={(event) => setNftHoldTo(event.target.value.trim())}
+                      />
+                    </label>
+                  ) : null}
+                  <label className="field">
+                    <span className="text-sm text-muted">Unlock</span>
+                    <input
+                      className="control"
+                      type="datetime-local"
+                      value={nftHoldUnlock}
+                      onChange={(event) => setNftHoldUnlock(event.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="text-sm text-muted">Note</span>
+                    <textarea className="control" value={nftHoldNote} onChange={(event) => setNftHoldNote(event.target.value)} />
+                  </label>
+                  <div className="shell-actions">
+                    <button className="btn btn-primary" type="submit" disabled={busy}>
+                      Shell Up
+                    </button>
+                    <button className="btn btn-quiet" type="button" aria-pressed={nftShare} onClick={() => setNftShare((on) => !on)}>
+                      Add to Community Board
+                    </button>
+                  </div>
+                </div>
+              ) : (
+              <div key="nft-escrow">
               <label className="field">
                 <span className="text-sm text-muted">Collection</span>
                 <input
@@ -3389,39 +4454,76 @@ function Home() {
                   value={nftCollection}
                   spellCheck={false}
                   autoComplete="off"
+                  placeholder="0x…"
                   onChange={(event) => setNftCollection(event.target.value.trim())}
                 />
               </label>
               <label className="field">
-                <span className="text-sm text-muted">Seal id</span>
+                <span className="text-sm text-muted">NFT number</span>
                 <input
                   className="control tabular-nums"
                   inputMode="numeric"
-                  value={nftSeal}
+                  value={nftNumber}
                   autoComplete="off"
-                  onChange={(event) => setNftSeal(event.target.value.trim())}
+                  placeholder="2240"
+                  onChange={(event) => setNftNumber(event.target.value.trim())}
                 />
+                <span className="text-sm text-muted">The number on the picture.</span>
               </label>
-              <label className="field">
-                <span className="text-sm text-muted">MON amount</span>
-                <input
-                  className="control tabular-nums"
-                  inputMode="decimal"
-                  value={nftAmount}
-                  autoComplete="off"
-                  placeholder="0.0"
-                  onChange={(event) => setNftAmount(event.target.value)}
-                />
-              </label>
+              {nftOfferBusy ? <p className="text-sm text-muted">Reading this NFT.</p> : null}
+              {nftOfferFault ? <p className="text-sm text-fg">{nftOfferFault}</p> : null}
+              {nftOffer ? (
+                <div className="nft-known">
+                  <img className="nft-known-img" src={nftOffer.image} alt="" />
+                  <div>
+                    <p className="text-base text-fg">{nftOffer.name}</p>
+                    {nftOffer.tokenId !== nftOffer.picture ? (
+                      <p className="text-sm text-muted">Token id {nftOffer.tokenId}</p>
+                    ) : null}
+                    <p className="addr text-sm text-muted">{nftOffer.collection}</p>
+                  </div>
+                </div>
+              ) : null}
               <div className="field">
                 <span className="text-sm text-muted">Token</span>
                 <div className="seg" role="group" aria-label="Token">
-                  <button type="button" aria-pressed={nftMon} onClick={() => setNftMon((on) => !on)}>
+                  <button
+                    type="button"
+                    aria-pressed={nftPay === "mon"}
+                    onClick={() => {
+                      if (nftPay === "mon") {
+                        setNftPay("paste");
+                        return;
+                      }
+                      setNftPay("mon");
+                      setNftPaste("");
+                      setNftPreview(null);
+                      setNftTokenFault("");
+                      setNftTokenReading(false);
+                    }}
+                  >
                     MON
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={nftPay === "monchel"}
+                    onClick={() => {
+                      if (nftPay === "monchel") {
+                        setNftPay("paste");
+                        return;
+                      }
+                      setNftPay("monchel");
+                      setNftPaste("");
+                      setNftPreview(null);
+                      setNftTokenFault("");
+                      setNftTokenReading(false);
+                    }}
+                  >
+                    $MONCHEL
                   </button>
                 </div>
               </div>
-              {nftMon ? null : (
+              {nftPay === "paste" ? (
               <label className="field">
                 <span className="text-sm text-muted">or token address</span>
                 <span className="token-box">
@@ -3433,6 +4535,7 @@ function Home() {
                     placeholder=""
                     onChange={(event) => {
                       setNftPaste(event.target.value.trim());
+                      setNftPay("paste");
                       setNftPreview(null);
                       setNftTokenFault("");
                     }}
@@ -3461,7 +4564,18 @@ function Home() {
                 ) : null}
                 {nftTokenFault ? <span className="text-sm text-fg">{nftTokenFault}</span> : null}
               </label>
-              )}
+              ) : null}
+              <label className="field">
+                <span className="text-sm text-muted">Amount</span>
+                <input
+                  className="control tabular-nums"
+                  inputMode="decimal"
+                  value={nftAmount}
+                  autoComplete="off"
+                  placeholder="0.0"
+                  onChange={(event) => setNftAmount(event.target.value)}
+                />
+              </label>
               <label className="field">
                 <span className="text-sm text-muted">Deadline</span>
                 <input
@@ -3477,96 +4591,27 @@ function Home() {
               </label>
               <div className="shell-actions">
                 <button className="btn btn-primary" type="submit" disabled={busy}>
-                  Lock
+                  Shell Up
+                </button>
+                <button
+                  className="btn btn-quiet"
+                  type="button"
+                  aria-pressed={nftShare}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setNftShare((on) => !on);
+                  }}
+                >
+                  Add to Community Board
                 </button>
               </div>
               {nftLockFault ? <p className="mt-2 text-sm text-fg">{nftLockFault}</p> : null}
-              {nftDeals.some((deal) => {
-                if (!me) return false;
-                const owner = sealOwners[deal.id] ?? "";
-                const isBuyer = deal.buyer.toLowerCase() === me;
-                const isHolder = owner === me;
-                return isBuyer || (isHolder && !deal.sold && !deal.cancelled);
-              }) ? (
-                <div className="board-scroll">
-                  {nftDeals.map((deal) => {
-                    if (!me) return null;
-                    const owner = sealOwners[deal.id] ?? "";
-                    const isBuyer = deal.buyer.toLowerCase() === me;
-                    const isHolder = owner === me;
-                    const sent = nftRecords.some((record) => record.id === deal.id && record.seller === me);
-                    if (sent && !isBuyer) return null;
-                    if (!(isBuyer || (isHolder && !deal.sold && !deal.cancelled))) return null;
-                    const open = !deal.sold && !deal.cancelled;
-                    return (
-                      <article className="shell" key={deal.id}>
-                        {deal.collected && isBuyer ? <p className="claimed-stamp">CLAIMED</p> : null}
-                        <p className="shell-id">
-                          <span className="shell-id-num">#{deal.id}</span>
-                        </p>
-                        <p className="note shell-title text-lg font-medium">{deal.sealId.toString()}</p>
-                        <p className="mt-1 text-base text-fg tabular-nums">{formatAmount(deal.amount, deal.decimals)} {deal.symbol}</p>
-                        <p className="unlocks-line">Deadline - {formatWhen(deal.deadline)}</p>
-                        <p className="addr mt-1 text-sm text-muted">Buyer {shortAddr(deal.buyer)}</p>
-                        {open && isBuyer ? (
-                          <button type="button" className="btn btn-quiet btn-block mt-3" disabled={busy} onClick={() => void onNftCancel(deal.id)}>
-                            Cancel
-                          </button>
-                        ) : null}
-                        {deal.sold && !deal.collected && !deal.cancelled && isBuyer ? (
-                          <button
-                            type="button"
-                            className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
-                            disabled={busy}
-                            onClick={() => void onNftCollect(deal.id)}
-                          >
-                            Claim NFT
-                          </button>
-                        ) : null}
-                        {open && isHolder && !isBuyer && deal.deadline * 1000 > Date.now() ? (
-                          <button
-                            type="button"
-                            className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
-                            disabled={busy}
-                            onClick={() => void onNftSell(deal)}
-                          >
-                            Sell NFT
-                          </button>
-                        ) : null}
-                        {open && isHolder && !isBuyer && deal.deadline * 1000 <= Date.now() ? (
-                          <p className="mt-3 text-sm text-fg">Missed sell window</p>
-                        ) : null}
-                        {nftFault?.id === deal.id ? <p className="mt-2 text-sm text-fg">{nftFault.text}</p> : null}
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : null}
-              {nftRecords.some((record) => record.seller === me) ? (
-                <div className="mt-4">
-                  <h2 className="text-base font-medium text-fg">Sold NFTs</h2>
-                  <div className="board-scroll">
-                    {nftRecords
-                      .filter((record) => record.seller === me)
-                      .map((record) => (
-                        <article className="shell" key={`sent-${record.id}`}>
-                          <p className="shell-id">
-                            <span className="shell-id-num">#{record.id}</span>
-                          </p>
-                          <p className="note shell-title text-lg font-medium">{record.seal}</p>
-                          <p className="mt-1 text-base text-fg tabular-nums">{record.amount} {record.symbol || "MON"}</p>
-                          <p className="unlocks-line">Deadline - {formatWhen(record.deadline)}</p>
-                          <p className="addr mt-1 text-sm text-muted">Buyer {shortAddr(record.buyer)}</p>
-                          <p className="unlocks-line">Sent</p>
-                        </article>
-                      ))}
-                  </div>
-                </div>
-              ) : null}
+              </div>
+              )}
+              <p className="nft-vigilant">Do not Shell Up an NFT you do not know. It can compromise your wallet. Be vigilant.</p>
             </div>
             ) : null}
-            {formMode === "nft" ? null : (
-            <>
             <p className="mt-3 text-sm text-muted">
               {formMode === "vest" && vestMode === "split"
                 ? "Stamp is 25 $MONCHEL per shell. Half burns, half goes to the promo wallet."
@@ -3582,13 +4627,9 @@ function Home() {
                 Get $MONCHEL
               </a>
             </div>
-            </>
-            )}
             <p className="mt-2 min-h-6 text-sm text-fg" role="status">
               {shownStatus}
             </p>
-            {formMode === "nft" ? null : (
-            <>
             {shellCount !== null ? (
               <p className="burn-line">
                 Shell Ups burned {burnedStamps(shellCount)} $MONCHEL
@@ -3604,8 +4645,6 @@ function Home() {
                 Claim on Monadscan
               </a>
             </p>
-            </>
-            )}
           </form>
         </section>
         </div>
@@ -3626,6 +4665,17 @@ function Home() {
                   </button>
                   <button type="button" role="tab" aria-pressed={boardTab === "claimed"} onClick={() => setBoardTab("claimed")}>
                     Claimed
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-pressed={boardTab === "escrow"}
+                    onClick={() => {
+                      setEscrowKind("all");
+                      setBoardTab("escrow");
+                    }}
+                  >
+                    Escrow
                   </button>
                   <div className="tab-end">
                   <div className="kind-pick">
@@ -3711,22 +4761,33 @@ function Home() {
                     </button>
                     {boardKindOpen ? (
                       <div className="kind-list" role="listbox" aria-label="Card kind">
-                        {(
-                          [
-                            ["all", "All"],
-                            ["hold", "Hold"],
-                            ["vest", "Vesting"],
-                            ["drip", "Drip"],
-                            ["inherit", "Inheritance"],
-                          ] as const
+                        {(boardTab === "escrow"
+                          ? ([
+                              ["all", "All"],
+                              ["purchased", "Purchased"],
+                              ["sold", "Sold"],
+                              ["cancelled", "Cancelled"],
+                            ] as const)
+                          : ([
+                              ["all", "All"],
+                              ["hold", "Hold"],
+                              ["nft", "NFTs"],
+                              ["vest", "Vesting"],
+                              ["drip", "Drip"],
+                              ["inherit", "Inheritance"],
+                            ] as const)
                         ).map(([id, label]) => (
                           <button
                             type="button"
                             role="option"
                             key={id}
-                            aria-selected={boardKind === id}
+                            aria-selected={boardTab === "escrow" ? escrowKind === id : boardKind === id}
                             onClick={() => {
-                              setBoardKind(id);
+                              if (boardTab === "escrow") {
+                                if (id === "all" || id === "purchased" || id === "sold" || id === "cancelled") setEscrowKind(id);
+                              } else if (id === "all" || id === "hold" || id === "nft" || id === "vest" || id === "drip" || id === "inherit") {
+                                setBoardKind(id);
+                              }
                               setBoardKindOpen(false);
                             }}
                           >
@@ -3739,30 +4800,34 @@ function Home() {
                   </div>
                 </div>
               </div>
-              {board === "loading" || quietListReading || dripListReading || potListReading ? (
-                <p className="mt-4 text-muted">Reading shells</p>
+              {readingShells ? (
+                <p className="mt-4 text-muted">Reading shells...</p>
               ) : null}
-              {board === "error" ? <p className="mt-4 text-muted">Could not read Shells.</p> : null}
-              {board !== "loading" && !quietListReading && !dripListReading && !potListReading && board !== "error" && boardCards.length === 0 ? (
+              {showShellError ? <p className="mt-4 text-muted">Could not read Shells.</p> : null}
+              {!readingShells && !showShellError && boardCards.length === 0 && boardNft.length === 0 && boardEscrow.length === 0 ? (
                 <p className="mt-4 text-muted">No Shells yet.</p>
               ) : null}
-              {boardCards.length > 0 ? (
+              {boardNft.length > 0 || boardEscrow.length > 0 || boardCards.length > 0 ? (
                 <div className={boardView === "grid" ? "board-scroll board-grid" : "board-scroll"}>
                   {boardCards.map((item) =>
-                    item.card === "pot"
-                      ? potCard(item.box)
-                      : item.card === "drip"
-                        ? dripCard(item.box)
-                        : item.card === "quiet"
-                          ? quietCard(item.box)
-                          : shellCard(item.shell),
+                    item.card === "nft"
+                      ? nftHoldCard(item.nft)
+                      : item.card === "deal"
+                        ? nftDealCard(item.deal)
+                        : item.card === "pot"
+                          ? potCard(item.box)
+                          : item.card === "drip"
+                            ? dripCard(item.box)
+                            : item.card === "quiet"
+                              ? quietCard(item.box)
+                              : shellCard(item.shell),
                   )}
                 </div>
               ) : null}
             </section>
           ) : null}
 
-          {account || community.length > 0 ? (
+          {account || community.length > 0 || communityNft.length > 0 || communityDeals.length > 0 ? (
             <section className="panel" aria-labelledby="community-title">
               <div className="community-head">
                 <h2 id="community-title" className="text-base font-medium text-fg">
@@ -3777,6 +4842,17 @@ function Home() {
                   </button>
                   <button type="button" role="tab" aria-pressed={communityTab === "claimed"} onClick={() => setCommunityTab("claimed")}>
                     Claimed
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-pressed={communityTab === "escrow"}
+                    onClick={() => {
+                      setCommunityEscrowKind("all");
+                      setCommunityTab("escrow");
+                    }}
+                  >
+                    Escrow
                   </button>
                   <div className="tab-end">
                   <div className="kind-pick">
@@ -3862,19 +4938,33 @@ function Home() {
                     </button>
                     {communityKindOpen ? (
                       <div className="kind-list" role="listbox" aria-label="Card kind">
-                        {(
-                          [
-                            ["holders", "Holders"],
-                            ["vest", "Vesting"],
-                          ] as const
+                        {(communityTab === "escrow"
+                          ? ([
+                              ["all", "All"],
+                              ["purchased", "Purchased"],
+                              ["sold", "Sold"],
+                              ["cancelled", "Cancelled"],
+                            ] as const)
+                          : ([
+                              ["all", "All"],
+                              ["hold", "Hold"],
+                              ["nft", "NFTs"],
+                              ["vest", "Vesting"],
+                              ["drip", "Drip"],
+                              ["inherit", "Inheritance"],
+                            ] as const)
                         ).map(([id, label]) => (
                           <button
                             type="button"
                             role="option"
                             key={id}
-                            aria-selected={communityKind === id}
+                            aria-selected={communityTab === "escrow" ? communityEscrowKind === id : communityKind === id}
                             onClick={() => {
-                              setCommunityKind(id);
+                              if (communityTab === "escrow") {
+                                if (id === "all" || id === "purchased" || id === "sold" || id === "cancelled") setCommunityEscrowKind(id);
+                              } else if (id === "all" || id === "hold" || id === "nft" || id === "vest" || id === "drip" || id === "inherit") {
+                                setCommunityKind(id);
+                              }
                               setCommunityKindOpen(false);
                             }}
                           >
@@ -3887,14 +4977,18 @@ function Home() {
                   </div>
                 </div>
               </div>
-              {board === "loading" ? <p className="mt-4 text-muted">Reading Shells…</p> : null}
-              {board === "error" ? <p className="mt-4 text-muted">Could not read Shells.</p> : null}
-              {board !== "loading" && board !== "error" && communityShown.length === 0 ? (
+              {readingShells || (!shellsLoaded && communityCards.length === 0) ? (
+                <p className="mt-4 text-muted">Reading shells...</p>
+              ) : null}
+              {showShellError ? <p className="mt-4 text-muted">Could not read Shells.</p> : null}
+              {shellsLoaded && !readingShells && !showShellError && communityCards.length === 0 ? (
                 <p className="mt-4 text-muted">No Shells yet.</p>
               ) : null}
-              {communityShown.length > 0 ? (
+              {communityCards.length > 0 ? (
                 <div className={communityView === "grid" ? "board-scroll board-grid" : "board-scroll"}>
-                  {communityCards.map((item) => shellCard(item.shell))}
+                  {communityCards.map((item) =>
+                    item.card === "nft" ? nftHoldCard(item.nft) : item.card === "deal" ? nftDealCard(item.deal) : shellCard(item.shell),
+                  )}
                 </div>
               ) : null}
             </section>
@@ -3945,5 +5039,6 @@ function Home() {
         </div>
       ) : null}
     </main>
+    </>
   );
 }
