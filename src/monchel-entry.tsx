@@ -62,11 +62,12 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
 
   return (
     <div className="monchel-entry" ref={root} onClick={finish}>
+      <div className="monchel-intro-frame">
       <div className="monchel-intro-stage">
         <video
           ref={videoRef}
           className="monchel-intro-video"
-          src="/monchel-intro-v2.mp4"
+          src="/monchel-intro.mp4"
           muted
           playsInline
           preload="auto"
@@ -75,7 +76,7 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
           }}
           onError={finish}
         />
-        {cover ? <img className="monchel-intro-poster" src="/monchel-intro-poster.jpg" alt="" /> : null}
+        {cover ? <img className="monchel-intro-poster" src="/monchel-intro-poster-v2.png" alt="" /> : null}
         <div className="monchel-intro-monad monad-chip" ref={monadRef} aria-hidden="true">
           <span className="monad-powered">Powered by</span>
           <span className="monad-mark font-medium tracking-wide uppercase">
@@ -83,6 +84,7 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
             Monad
           </span>
         </div>
+      </div>
       </div>
     </div>
   );

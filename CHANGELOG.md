@@ -30,6 +30,34 @@ Scott's prompt (t303), verbatim:
 - `vite.config.ts`: `NITRO_PRESET` env var can override the preset (default unchanged: vercel). No effect on the production build.
 - No contract changes. No transactions.
 
+## intro-colour: original video restored, poster graded to match it, neon frame around the intro
+
+Scott's prompt (t331), verbatim:
+
+> The new monchel intro frame looks lower def. Just match the initial frame with the rest of the original video. Keep everything sharp. Also what can you do with this square around the video. ifthis cant be removed then we may need to add a frame around the square and extend the box down to accommodate for the logo appearance. Try to remove the square first if its possible, if not all good, we add a purple neon frame with rolling light accents lol.
+
+### Video back to the original
+- `src/monchel-entry.tsx`: the intro `<video>` uses `/monchel-intro.mp4` again (the original, untouched file).
+- Deleted `public/monchel-intro-v2.mp4` (the BT.601-tagged copy from the last change).
+
+### Poster (the still of Monchel standing) graded to match the original video
+- New `public/monchel-intro-poster-v2.png`: the original `monchel-intro-poster.jpg` with only a smooth per-channel colour curve applied, so it matches the original video's first frame as Chrome shows it (untagged, so Chrome reads it as BT.709 and shows it paler). Same 1104×832 size, saved as lossless PNG. The old poster file is kept.
+- The curve is pinned at black and at the dark background level, so the background is not lifted.
+- Measured in local Chrome at native size: foreground ΔE between the still and the video's first frame 6.64 → 1.68; background ΔE 1.22 → 0.40; foreground saturation 0.588 → 0.526 (video 0.529).
+- Sharpness (foreground Laplacian variance): old poster 44.8, poster v2 45.9, original video frame 23.2. The poster stays as sharp as before and is sharper than the video.
+
+### The square around the video
+- Cause: the video (and the poster) are opaque and carry their own faint baked-in hex pattern, which is a different scale and phase from the page's `/hex.svg`. The fill colours are almost the same, but the hex lines stop at the media's edge, so the 1104×832 rectangle shows. It is there in every phase (hold, play, shell + logo) and is easiest to see in the shell + "Powered by MONAD" phase.
+- Tried to remove it:
+  - Edge feather with `mask-image`: Monchel reaches within about 3% of the bottom edge (feet, dust clouds) and about 10% of the sides, so a feather wide enough to hide the edge would fade Monchel.
+  - `mix-blend-mode: lighten`: removes the rectangle, but the page hex lines show through Monchel's dark areas (under-shell, outlines).
+  - Crossfade to the transparent `public/entry/shell.png` sprite: different framing and size from the video's end frame, and it would only help the last phase.
+- So the fallback Scott offered is used: a purple neon frame with rolling light accents.
+  - New `.monchel-intro-frame` wraps the stage. Its left, right and top borders sit on the video's edges and cover them. The bottom is extended (58 px desktop, 54 px at ≤480 px) for the logo.
+  - Two bright comets travel around the border (animated `@property` angle + masked conic-gradient). They stop for `prefers-reduced-motion` and fade out with the black-out.
+  - The Monad logo moved from `top: 88%` to `top: 103%` of the stage, so it sits wholly in the bottom extension and the video's bottom edge no longer cuts through it.
+- Known limit: the video's bottom edge is still a faint line inside the frame, between the shell and the logo strip, because the extension below it shows the page hex. It is visible when the dark tones are boosted and faint at normal contrast.
+
 ## intro-colour: Monchel intro video colour matches the still
 
 Scott's prompt (t329), verbatim:
