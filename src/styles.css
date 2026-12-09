@@ -932,6 +932,20 @@ textarea.control {
   background: rgba(255, 255, 255, 0.04);
 }
 
+.token-mark {
+  object-fit: contain;
+  padding: 0.35rem;
+  background: transparent;
+}
+
+.token-fallback {
+  opacity: 0.5;
+}
+
+.token-pending {
+  background: transparent;
+}
+
 .nft-shell-img {
   display: block;
   width: 100%;

@@ -3,6 +3,7 @@ import { MonchelEntry } from "@/monchel-entry";
 import { listWalletNfts, nftCardImages, nftPictureData, resolveNftOffer, revealNftImages, type WalletNft } from "@/lib/wallet-nfts";
 import { useEffect, useRef, useState } from "react";
 import { loadBoard, saveBoard, singleFlight, upsertRows } from "@/lib/board-store";
+import { tokenImages } from "@/lib/token-image";
 import {
   asAddress,
   claimShell,
@@ -649,6 +650,8 @@ function Home() {
   const [nftShare, setNftShare] = useState(false);
   const [nftHolds, setNftHolds] = useState<NftHoldRow[]>([]);
   const [nftPics, setNftPics] = useState<Record<string, string>>({});
+  const [tokenPics, setTokenPics] = useState<Record<string, string | null>>({});
+  const tokenAsked = useRef(new Set<string>());
   const [picPulse, setPicPulse] = useState(0);
   const [nftNames, setNftNames] = useState<Record<string, string>>({});
   const [nftHoldFault, setNftHoldFault] = useState<{ id: number; text: string } | null>(null);
@@ -1445,6 +1448,31 @@ function Home() {
   useEffect(() => {
     if (shellsLoaded && !quietListReading && !dripListReading && !potListReading) setReadingShells(false);
   }, [account, shellsLoaded, quietListReading, dripListReading, potListReading]);
+
+  useEffect(() => {
+    const want = new Set<string>();
+    const add = (token: string) => {
+      const key = token.toLowerCase();
+      if (key === "0x0000000000000000000000000000000000000000" || key === MONCHEL.toLowerCase()) return;
+      if (!asAddress(key)) return;
+      want.add(key);
+    };
+    for (const row of shells) add(row.token);
+    for (const row of quietBoxes) add(row.token);
+    for (const row of drips) add(row.token);
+    for (const row of pots) add(row.token);
+    const missing = [...want].filter((key) => !tokenAsked.current.has(key));
+    if (!missing.length) return;
+    for (const key of missing) tokenAsked.current.add(key);
+    void tokenImages({ data: { tokens: missing } })
+      .then((found) => {
+        setTokenPics((prev) => ({ ...prev, ...found }));
+        for (const key of missing) if (!(key in found)) tokenAsked.current.delete(key);
+      })
+      .catch(() => {
+        for (const key of missing) tokenAsked.current.delete(key);
+      });
+  }, [shells, quietBoxes, drips, pots]);
 
   useEffect(() => {
     const claimed = new Set(shells.filter((shell) => shell.claimed).map((shell) => shell.id));
@@ -2825,6 +2853,21 @@ function Home() {
     });
   }
 
+  function tokenMark(token: string) {
+    const key = token.toLowerCase();
+    const local =
+      key === "0x0000000000000000000000000000000000000000"
+        ? "/monad-logomark.png"
+        : key === MONCHEL.toLowerCase()
+          ? "/monchel-token.png"
+          : undefined;
+    if (local) return <img className="nft-shell-thumb token-mark" src={local} alt="" />;
+    if (!(key in tokenPics)) return <span className="nft-shell-thumb token-pending" />;
+    const src = tokenPics[key];
+    if (!src) return <img className="nft-shell-thumb token-fallback" src="/token-fallback.jpg" alt="" />;
+    return <img className="nft-shell-thumb token-mark" src={src} alt="" />;
+  }
+
   function shellCard(shell: ShellRow) {
     const shared = shell.note.startsWith(SHARE_MARK);
     const noteText = shared ? shell.note.slice(SHARE_MARK.length) : shell.note;
@@ -2856,6 +2899,8 @@ function Home() {
     return (
       <article className="shell" key={shell.id}>
         {shell.claimed ? <p className="claimed-stamp">CLAIMED</p> : null}
+        <div className="nft-shell-row">
+        <div className="nft-shell-copy">
         <p className="uncrackable text-sm">
           {dated ? "Inheritance - On a date" : vesting ? (teamVest ? "Team Vesting" : "Solo Vesting") : shell.sender.toLowerCase() === shell.recipient.toLowerCase() ? "Hold 💎" : "Fren hold 💎"}
         </p>
@@ -2921,6 +2966,9 @@ function Home() {
             Community
           </p>
         ) : null}
+        </div>
+        {tokenMark(shell.token)}
+        </div>
         {canClaim ? (
           <button
             type="button"
@@ -3001,6 +3049,8 @@ function Home() {
     return (
       <article className="shell" key={`quiet-${box.id}`}>
         {box.settled ? <p className="claimed-stamp">CLAIMED</p> : null}
+        <div className="nft-shell-row">
+        <div className="nft-shell-copy">
         <p className="uncrackable text-sm">Inheritance - If I go quiet</p>
         <div className="shell-top">
           <div className="shell-heading">
@@ -3032,6 +3082,9 @@ function Home() {
         <p className={box.settled ? "unlocked-line" : "unlocks-line"}>
           {box.cancelled ? "Denied" : box.settled ? "Claimed" : "Claimable"} - {formatWhen(shownAt)}
         </p>
+        </div>
+        {tokenMark(box.token)}
+        </div>
         {!box.settled && isSender && now < openAt * 1000 ? (
           <div className="quiet-actions">
             <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void onQuiet(box.id, "checkIn")}>
@@ -3069,11 +3122,16 @@ function Home() {
     const cardTitle = (saved || box.note).trim() || "Drip";
     return (
       <article className="shell" key={`drip-${box.home}-${box.id}`}>
+        <div className="nft-shell-row">
+        <div className="nft-shell-copy">
         <p className="uncrackable text-sm">Drip - Slowly...then all at once</p>
         <p className="note shell-title text-lg font-medium">{cardTitle}</p>
         <p className="mt-1 text-base text-fg tabular-nums">{amountLabel}</p>
         <p className="addr mt-1 text-sm text-muted">Fren {shortAddr(box.recipient)}</p>
         <p className="unlocks-line">{open ? "Ends" : "Ended"} - {formatWhen(box.ends)}</p>
+        </div>
+        {tokenMark(box.token)}
+        </div>
         {open && isRecipient ? (
           <button
             type="button"
@@ -3110,6 +3168,8 @@ function Home() {
               : "";
     return (
       <article className="shell" key={`pot-${box.home}-${box.id}`}>
+        <div className="nft-shell-row">
+        <div className="nft-shell-copy">
         <p className="uncrackable text-sm">Drip - Constant</p>
         <p className="note shell-title text-lg font-medium">{cardTitle}</p>
         <p className="mt-1 text-base text-fg tabular-nums">
@@ -3119,6 +3179,9 @@ function Home() {
         <p className="addr mt-1 text-sm text-muted">Pot {shortAddr(box.recipient)}</p>
         {dripLen ? <p className="mt-1 text-base font-medium text-fg">{dripLen}</p> : null}
         <p className="unlocks-line">{open ? "Ends" : "Ended"} - {formatWhen(box.end)}</p>
+        </div>
+        {tokenMark(box.token)}
+        </div>
         {isRecipient && box.claimable > 0n ? (
           <button
             type="button"
