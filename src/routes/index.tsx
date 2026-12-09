@@ -1064,6 +1064,11 @@ function Home() {
               current.map((nft) => {
                 const found = next.get(`${nft.collection.toLowerCase()}:${nft.tokenId}`);
                 if (!found?.image) return nft;
+                const hidden = (url: string) => {
+                  const text = url.toLowerCase();
+                  return text.includes("unreveal") || text.includes("prereveal") || text.includes("pre-reveal") || text.includes("bafybeiegjcwkjcsxcl2ergs5uk72gby44ljmzn4xoi4mewxywu722mquey");
+                };
+                if (hidden(found.image) && nft.image && !hidden(nft.image)) return { ...nft, pendingArt: false };
                 return { ...nft, image: found.image, pendingArt: false };
               }),
             );

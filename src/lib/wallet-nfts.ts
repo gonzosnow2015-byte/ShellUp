@@ -133,6 +133,41 @@ function stillHidden(meta: { name?: string; description?: string } | null): bool
   return text.includes("unreveal") || text.includes("pre-reveal") || text.includes("prereveal") || text.includes("not revealed");
 }
 
+function looksHidden(url: string): boolean {
+  const text = url.toLowerCase();
+  return text.includes("unreveal") || text.includes("prereveal") || text.includes("pre-reveal") || text.includes("bafybeiegjcwkjcsxcl2ergs5uk72gby44ljmzn4xoi4mewxywu722mquey");
+}
+
+async function artFor(
+  item: { collection: `0x${string}`; tokenId: string },
+  uris: Map<string, string>,
+): Promise<{ key: string; image: string; name: string }> {
+  const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
+  const uri = uris.get(key) || "";
+  let chain: { image: string; name: string; description: string } | null = null;
+  if (uri) chain = await metadataAt(uri);
+  let revealed = "";
+  let revealedName = "";
+  try {
+    const url = new URL("https://monad-mainnet.g.alchemy.com/nft/v3/demo/getNFTMetadata");
+    url.searchParams.set("contractAddress", item.collection);
+    url.searchParams.set("tokenId", item.tokenId);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+    if (res.ok) {
+      const nft = (await res.json()) as AlchemyNft;
+      revealed = imageOf(nft);
+      revealedName = (nft.name || nft.raw?.metadata?.name || "").trim();
+    }
+  } catch {
+    revealed = "";
+  }
+  if (revealed && (!chain?.image || stillHidden(chain) || looksHidden(chain.image))) {
+    return { key, image: revealed, name: revealedName || chain?.name || "" };
+  }
+  if (chain?.image) return { key, image: chain.image, name: chain.name };
+  return { key, image: revealed, name: revealedName };
+}
+
 async function freshArt(
   items: { collection: `0x${string}`; tokenId: string; image: string; name: string; staleUri: string }[],
 ): Promise<void> {
@@ -152,7 +187,7 @@ async function freshArt(
       chunk.map(async (item) => {
         const uri = uris.get(`${item.collection.toLowerCase()}:${item.tokenId}`) || "";
         const meta = await metadataAt(uri);
-        if (!meta) return;
+        if (!meta || stillHidden(meta) || looksHidden(meta.image)) return;
         item.image = meta.image;
         if (meta.name) item.name = meta.name;
       }),
@@ -215,7 +250,7 @@ export const listWalletNfts = createServerFn({ method: "POST" })
     }
     for (const item of held) {
       const uri = uris.get(`${item.collection.toLowerCase()}:${item.tokenId}`) || "";
-      if (uri && uri !== item.staleUri) item.pendingArt = true;
+      if ((uri && uri !== item.staleUri) || looksHidden(item.image) || item.collection.toLowerCase() === "0xc96d31f8626c6d03fae5dcd3d61e3fb9f4a73763") item.pendingArt = true;
     }
     held.sort((a, b) => a.name.localeCompare(b.name) || (BigInt(a.tokenId) < BigInt(b.tokenId) ? -1 : 1));
     return held.map(({ staleUri: _stale, ...nft }) => nft);
@@ -239,10 +274,17 @@ export const revealNftImages = createServerFn({ method: "POST" })
     return { items };
   })
   .handler(async ({ data }) => {
-    await freshArt(data.items);
-    return data.items
-      .filter((item) => item.image)
-      .map((item) => ({ collection: item.collection, tokenId: item.tokenId, name: item.name, image: item.image }));
+    let uris = new Map<string, string>();
+    try {
+      uris = await chainUris(data.items);
+    } catch {
+      uris = new Map();
+    }
+    const rows = await Promise.all(data.items.map((item) => artFor(item, uris)));
+    return rows.filter((row) => row.image).map((row) => {
+      const item = data.items.find((entry) => `${entry.collection.toLowerCase()}:${entry.tokenId}` === row.key);
+      return { collection: item?.collection ?? data.items[0].collection, tokenId: item?.tokenId ?? "", name: row.name, image: row.image };
+    });
   });
 
 export const nftCardImages = createServerFn({ method: "POST" })
@@ -269,33 +311,7 @@ export const nftCardImages = createServerFn({ method: "POST" })
     } catch {
       uris = new Map();
     }
-    const pending = await Promise.all(
-      data.items.map(async (item) => {
-        const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
-        const uri = uris.get(key) || "";
-        let chain: { image: string; name: string; description: string } | null = null;
-        if (uri) chain = await metadataAt(uri);
-        let revealed = "";
-        let revealedName = "";
-        try {
-          const url = new URL("https://monad-mainnet.g.alchemy.com/nft/v3/demo/getNFTMetadata");
-          url.searchParams.set("contractAddress", item.collection);
-          url.searchParams.set("tokenId", item.tokenId);
-          const res = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-          if (res.ok) {
-            const nft = (await res.json()) as AlchemyNft;
-            revealed = imageOf(nft);
-            revealedName = (nft.name || nft.raw?.metadata?.name || "").trim();
-          }
-        } catch {
-          revealed = "";
-        }
-        // Chog's tokenURI is still the pre-reveal file. The picker already uses the revealed picture.
-        if (revealed && (!chain?.image || stillHidden(chain))) return { key, image: revealed, name: revealedName || chain?.name || "" };
-        if (chain?.image) return { key, image: chain.image, name: chain.name };
-        return { key, image: revealed, name: revealedName };
-      }),
-    );
+    const pending = await Promise.all(data.items.map((item) => artFor(item, uris)));
     return pending;
   });
 
