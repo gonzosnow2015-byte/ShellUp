@@ -4,6 +4,7 @@ import { createPublicClient, getAddress, http, isAddress } from "viem";
 export type WalletNft = {
   collection: `0x${string}`;
   tokenId: string;
+  picture: string;
   name: string;
   image: string;
   pendingArt?: boolean;
@@ -186,10 +187,13 @@ export const listWalletNfts = createServerFn({ method: "POST" })
         const key = `${collection.toLowerCase()}:${tokenId}`;
         if (seen.has(key)) continue;
         seen.add(key);
+        const ownName = (nft.name || nft.raw?.metadata?.name || "").trim();
+        const marked = ownName.match(/#(\d+)/);
         held.push({
           collection,
           tokenId,
-          name: nft.contract?.name || nft.name || nft.raw?.metadata?.name || "NFT",
+          picture: marked?.[1] || tokenId,
+          name: nft.contract?.name || ownName || "NFT",
           image: imageOf(nft),
           staleUri: alchemyUri(nft),
         });

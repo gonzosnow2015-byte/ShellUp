@@ -1064,15 +1064,13 @@ function Home() {
               current.map((nft) => {
                 const found = next.get(`${nft.collection.toLowerCase()}:${nft.tokenId}`);
                 if (!found?.image) return nft;
-                return { ...nft, image: found.image, name: found.name || nft.name, pendingArt: false };
+                return { ...nft, image: found.image, pendingArt: false };
               }),
             );
             setNftPick((current) => {
               if (!current) return current;
               const found = next.get(`${current.collection.toLowerCase()}:${current.tokenId}`);
-              return found?.image
-                ? { ...current, image: found.image, name: found.name || current.name, pendingArt: false }
-                : current;
+              return found?.image ? { ...current, image: found.image, pendingArt: false } : current;
             });
           }
         })();
@@ -4499,7 +4497,7 @@ function Home() {
                             <span className="nft-card-img nft-card-blank" />
                           )}
                           <span className="nft-card-name">{nft.name}</span>
-                          <span className="nft-card-id">#{nft.tokenId}</span>
+                          <span className="nft-card-id">#{nft.picture || nft.tokenId}</span>
                         </button>
                       );
                     })}
@@ -4510,7 +4508,7 @@ function Home() {
                     {nftPick.image ? <img className="nft-known-img" src={nftPick.image} alt="" /> : null}
                     <div>
                       <p className="text-base text-fg">
-                        {nftKnownBusy ? "Reading this collection." : nftKnown?.name || nftPick.name} #{nftPick.tokenId}
+                        {nftKnownBusy ? "Reading this collection." : nftKnown?.name || nftPick.name} #{nftPick.picture || nftPick.tokenId}
                       </p>
                       {nftKnown?.symbol ? <p className="text-sm text-muted">{nftKnown.symbol}</p> : null}
                       <p className="addr text-sm text-muted">{nftPick.collection}</p>
