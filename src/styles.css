@@ -1336,9 +1336,13 @@ textarea.control {
   display: grid;
   place-items: center;
   padding: 0;
-  background-color: #0e091c;
-  background-image: url("/hex.svg");
-  background-repeat: repeat;
+  /* Flat fill = the intro video's background as Chrome renders it (rgb 15,11,29).
+     No hex here: one flat background behind the still, the video and the logo. */
+  background-color: #0f0b1d;
+  background-image: none;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   cursor: pointer;
   transition: background-color 1s ease, opacity 1.1s ease;
 }
@@ -1375,98 +1379,6 @@ textarea.control {
   to { opacity: 1; }
 }
 
-/* Neon frame around the intro (t331 fallback: the video's own background can't be
-   removed without touching Monchel, so the square is framed instead). */
-@property --monchel-neon-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
-.monchel-intro-frame {
-  --monchel-neon: #b45cff;
-  --monchel-neon-hot: #f1dcff;
-  position: relative;
-  /* Sides and top sit exactly on the video's edges so the border covers the square's edge;
-     only the bottom is extended to take in the Monad logo. */
-  padding: 0 0 58px;
-  border-radius: 22px;
-  border: 2px solid rgba(180, 92, 255, 0.85);
-  box-shadow:
-    0 0 10px rgba(180, 92, 255, 0.75),
-    0 0 28px rgba(140, 60, 255, 0.45),
-    inset 0 0 12px rgba(180, 92, 255, 0.35),
-    inset 0 0 36px rgba(120, 50, 255, 0.18);
-  transition: opacity 1s ease;
-}
-
-/* Rolling light accents: two bright comets travelling around the border. */
-.monchel-intro-frame::before,
-.monchel-intro-frame::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  padding: 3px;
-  pointer-events: none;
-  background: conic-gradient(
-    from var(--monchel-neon-angle),
-    transparent 0deg,
-    transparent 300deg,
-    rgba(180, 92, 255, 0.2) 330deg,
-    var(--monchel-neon) 350deg,
-    var(--monchel-neon-hot) 358deg,
-    transparent 360deg
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-  filter: drop-shadow(0 0 6px rgba(196, 120, 255, 0.95));
-  animation: monchel-neon-roll 3.2s linear infinite;
-}
-
-.monchel-intro-frame::after {
-  background: conic-gradient(
-    from calc(var(--monchel-neon-angle) + 180deg),
-    transparent 0deg,
-    transparent 320deg,
-    rgba(180, 92, 255, 0.2) 340deg,
-    var(--monchel-neon) 354deg,
-    var(--monchel-neon-hot) 359deg,
-    transparent 360deg
-  );
-}
-
-@keyframes monchel-neon-roll {
-  to { --monchel-neon-angle: 360deg; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .monchel-intro-frame::before,
-  .monchel-intro-frame::after {
-    animation: none;
-  }
-}
-
-@media (max-width: 480px) {
-  .monchel-intro-frame {
-    padding: 0 0 54px;
-    border-radius: 18px;
-  }
-}
-
-.monchel-entry.is-black .monchel-intro-frame {
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.monchel-entry.is-black .monchel-intro-frame::before,
-.monchel-entry.is-black .monchel-intro-frame::after {
-  opacity: 0;
-  transition: opacity 1s ease;
-}
-
 .monchel-intro-stage {
   position: relative;
   width: clamp(180px, 34vw, 320px);
@@ -1494,12 +1406,12 @@ textarea.control {
   pointer-events: none;
 }
 
-/* Logo sits wholly in the frame's bottom extension (below the video's bottom edge),
-   so the video edge never cuts through it. */
+/* Logo sits below the video/poster box on the flat intro background,
+   so the media's bottom edge never cuts through it. */
 .monchel-intro-monad {
   position: absolute;
   left: 50%;
-  top: 103%;
+  top: calc(100% + 14px);
   z-index: 2;
   width: 96%;
   transform: translateX(-50%);

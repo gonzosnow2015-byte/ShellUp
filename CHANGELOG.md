@@ -30,6 +30,18 @@ Scott's prompt (t303), verbatim:
 - `vite.config.ts`: `NITRO_PRESET` env var can override the preset (default unchanged: vercel). No effect on the production build.
 - No contract changes. No transactions.
 
+## intro-colour: no frame, page hex hidden during the intro, flat background matched to the video
+
+Scott's prompt (t336), verbatim:
+
+> Yes do the no frame idea. Remove the hex and match the background.
+
+### Changes
+- Removed the neon frame from t331: the `.monchel-intro-frame` wrapper, the two rolling comets, the `@property` angle and the bottom extension (`src/monchel-entry.tsx`, `src/styles.css`).
+- `.monchel-entry` (the fixed intro overlay, `inset: 0`, plus `100dvh` so it covers the full screen when the mobile address bar resizes): no `/hex.svg`, flat `background-color: #0f0b1d` = rgb(15, 11, 29). That is the intro video's background as Chrome renders it, measured at native size on the edges of the poster v2 and of the video at 0 s, 1.5 s and 2.9 s (median and most common colour (15, 11, 29) in all of them). The still, the video and the logo now sit on one flat background.
+- The Monad logo sits below the video/poster box (`top: calc(100% + 14px)`), on the flat background, so the video's bottom edge does not cut through it.
+- End of the intro is unchanged: the flat colour fades to black over 1 s, then the overlay fades out over 1.1 s while the page (hex + `#0e091c`) fades in, so the hex comes back through the existing fade with no flash.
+
 ## intro-colour: original video restored, poster graded to match it, neon frame around the intro
 
 Scott's prompt (t331), verbatim:
