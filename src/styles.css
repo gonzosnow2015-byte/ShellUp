@@ -1360,18 +1360,6 @@ textarea.control {
   transition: background-color 1s ease, opacity 1.1s ease;
 }
 
-.monchel-entry.is-black {
-  background-color: #000;
-  background-image: none;
-  transition: background-color 1s ease;
-}
-
-.monchel-entry.is-black .monchel-intro-video,
-.monchel-entry.is-black .monchel-intro-poster,
-.monchel-entry.is-black .monchel-intro-monad {
-  opacity: 0;
-}
-
 .monchel-entry.is-out {
   opacity: 0;
   visibility: hidden;
@@ -1434,10 +1422,6 @@ textarea.control {
 
 .monchel-intro-monad.is-in {
   opacity: 1;
-}
-
-.monchel-entry.is-black .monchel-intro-monad {
-  transition: opacity 1s ease;
 }
 
 .monchel-intro-monad .monad-powered {

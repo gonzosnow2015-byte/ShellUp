@@ -4,21 +4,17 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
   const root = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const monadRef = useRef<HTMLDivElement>(null);
-  const phase = useRef<"hold" | "play" | "still" | "black" | "out">("hold");
+  const phase = useRef<"hold" | "play" | "still" | "out">("hold");
   const [cover, setCover] = useState(true);
 
   const finish = () => {
-    if (phase.current === "black" || phase.current === "out") return;
-    phase.current = "black";
+    if (phase.current === "out") return;
+    phase.current = "out";
     const video = videoRef.current;
     if (video) video.pause();
-    root.current?.classList.add("is-black");
-    window.setTimeout(() => {
-      phase.current = "out";
-      root.current?.classList.add("is-out");
-      onReveal();
-      window.setTimeout(onDone, 1100);
-    }, 1000);
+    root.current?.classList.add("is-out");
+    onReveal();
+    window.setTimeout(onDone, 1100);
   };
 
   useEffect(() => {
