@@ -29,3 +29,16 @@ Scott's prompt (t303), verbatim:
 - Boards are cached in localStorage and painted on landing, then merged with the chain reads. "Reading shells..." now ends as soon as every list has answered once (30 s stays as the cap).
 - `vite.config.ts`: `NITRO_PRESET` env var can override the preset (default unchanged: vercel). No effect on the production build.
 - No contract changes. No transactions.
+
+## intro-colour: Monchel intro video colour matches the still
+
+Scott's prompt (t329), verbatim:
+
+> Actually can we look at the intro and tweak it? The initial frame we use of Monchel standing, before he tucks into his shell, is the correct purple for Monchel, the video of him popping into his shell his colour is slight paler due to the video creation. So he looks vibrant then the video begins and he goes paler. Its not a mega huge difference but you can see it. Even if we pale out the first frame do it matches, if thats easier. Can you attempt to sort this?
+
+### Cause
+- The video `public/monchel-intro.mp4` (H.264, yuv420p) carries no colour metadata. Its pixels were encoded with the BT.601 matrix (ffmpeg decodes it that way and matches the poster, ΔE ≈ 1.7). Browsers assume BT.709 for an untagged video of this size, which shows Monchel paler and slightly lighter (Chrome: ΔE ≈ 7.0, saturation 0.588 → 0.532, chroma 56.3 → 50.6).
+
+### Fix
+- New `public/monchel-intro-v2.mp4`: same video stream, copied without re-encoding (`-c copy`), with BT.601 colour tags added (primaries/matrix BT.470BG, transfer SMPTE 170M, limited range). No pixel changes, no quality loss.
+- `src/monchel-entry.tsx`: the intro `<video>` now uses `/monchel-intro-v2.mp4`. The still `monchel-intro-poster.jpg` is unchanged.

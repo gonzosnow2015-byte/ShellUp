@@ -66,7 +66,7 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
         <video
           ref={videoRef}
           className="monchel-intro-video"
-          src="/monchel-intro.mp4"
+          src="/monchel-intro-v2.mp4"
           muted
           playsInline
           preload="auto"
