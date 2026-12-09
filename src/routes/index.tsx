@@ -2132,8 +2132,15 @@ function Home() {
       }
       await dripClaim(signer, id, home, setStatus);
       setStatus("");
-      const rows = await readDripBoxes();
-      setDrips((prev) => patchDrip(prev, rows, id, home));
+      setDrips((prev) => prev.map((row) => (row.home.toLowerCase() === home.toLowerCase() && row.id === id ? { ...row, claimed: row.amount, claimedAt: row.claimedAt ?? Math.floor(Date.now() / 1000) } : row)));
+      setBoardTab("claimed");
+      setBoardKind("all");
+      try {
+        const rows = await readDripBoxes();
+        setDrips((prev) => patchDrip(prev, rows, id, home));
+      } catch {
+        // The card is already marked claimed.
+      }
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -2152,8 +2159,15 @@ function Home() {
       }
       await potClaim(signer, id, home, setStatus);
       setStatus("");
-      const rows = await readPots();
-      setPots((prev) => patchPot(prev, rows, id, home));
+      setPots((prev) => prev.map((row) => (row.home.toLowerCase() === home.toLowerCase() && row.id === id ? { ...row, claimed: row.amount, claimable: 0n } : row)));
+      setBoardTab("claimed");
+      setBoardKind("all");
+      try {
+        const rows = await readPots();
+        setPots((prev) => patchPot(prev, rows, id, home));
+      } catch {
+        // The card is already marked claimed.
+      }
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -2173,8 +2187,24 @@ function Home() {
       const act = kind === "checkIn" ? quietCheckIn : kind === "cancel" ? quietCancel : quietClaim;
       await act(signer, id, setStatus);
       setStatus("");
-      const rows = await readQuietBoxes();
-      setQuietBoxes((prev) => patchById(prev, rows, id));
+      if (kind === "claim") {
+        const claimedAt = Math.floor(Date.now() / 1000);
+        setQuietBoxes((prev) => prev.map((row) => (row.id === id ? { ...row, settled: true, claimedAt: row.claimedAt ?? claimedAt } : row)));
+        setBoardTab("claimed");
+        setBoardKind("all");
+      } else if (kind === "cancel") {
+        setQuietBoxes((prev) => prev.map((row) => (row.id === id ? { ...row, cancelled: true } : row)));
+      }
+      try {
+        const rows = await readQuietBoxes();
+        setQuietBoxes((prev) => {
+          const merged = patchById(prev, rows, id);
+          if (kind !== "claim") return merged;
+          return merged.map((row) => (row.id === id ? { ...row, settled: true, claimedAt: row.claimedAt ?? Math.floor(Date.now() / 1000) } : row));
+        });
+      } catch {
+        // The card keeps the state set above.
+      }
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -2348,8 +2378,19 @@ function Home() {
       }
       await claimNftHold(signer, id, setStatus);
       setStatus("");
-      const rows = await readNftHolds();
-      setNftHolds((prev) => patchById(prev, rows, id));
+      const claimedAt = Math.floor(Date.now() / 1000);
+      setNftHolds((prev) => prev.map((row) => (row.id === id ? { ...row, claimed: true, claimedAt } : row)));
+      setBoardTab("claimed");
+      setBoardKind("all");
+      try {
+        const rows = await readNftHolds();
+        setNftHolds((prev) => {
+          const merged = patchById(prev, rows, id);
+          return merged.map((row) => (row.id === id ? { ...row, claimed: true, claimedAt: row.claimedAt ?? claimedAt } : row));
+        });
+      } catch {
+        // The card is already marked claimed.
+      }
     } catch (err) {
       setStatus("");
       setNftHoldFault({ id, text: nftReason(err).trim() || "The call reverted." });
@@ -2373,10 +2414,11 @@ function Home() {
       setNftRecords(readNftRecords());
       setNftDeals((prev) => prev.map((row) => (row.id === deal.id ? { ...row, sold: true } : row)));
       setBoardTab("escrow");
-      setEscrowKind("all");
+      setEscrowKind("sold");
       setStatus("");
       setNftFault(null);
       await refreshNftDeals();
+      setNftDeals((prev) => prev.map((row) => (row.id === deal.id ? { ...row, sold: true } : row)));
     } catch (err) {
       setStatus("");
       const text = nftReason(err).trim();
@@ -2404,7 +2446,11 @@ function Home() {
       await collectNftDeal(signer, deal, setStatus);
       setStatus("");
       setNftFault(null);
+      setNftDeals((prev) => prev.map((row) => (row.id === id ? { ...row, collected: true } : row)));
+      setBoardTab("escrow");
+      setEscrowKind("purchased");
       await refreshNftDeals();
+      setNftDeals((prev) => prev.map((row) => (row.id === id ? { ...row, collected: true } : row)));
     } catch (err) {
       setStatus("");
       const text = nftReason(err).trim();
@@ -2434,8 +2480,9 @@ function Home() {
       setNftFault(null);
       setNftDeals((prev) => prev.map((row) => (row.id === id ? { ...row, cancelled: true } : row)));
       setBoardTab("escrow");
-      setEscrowKind("all");
+      setEscrowKind("cancelled");
       await refreshNftDeals();
+      setNftDeals((prev) => prev.map((row) => (row.id === id ? { ...row, cancelled: true } : row)));
     } catch (err) {
       setStatus("");
       const text = nftReason(err).trim();
@@ -2471,9 +2518,20 @@ function Home() {
         writeEarly(next);
         return next;
       });
-      const rows = await readShells(shellsAddress);
-      setShells((prev) => patchById(prev, rows, id));
-      setBoard(rows.length ? "ready" : "empty");
+      const claimedAt = Math.floor(Date.now() / 1000);
+      setShells((prev) => prev.map((row) => (row.id === id ? { ...row, claimed: true, claimedAt: row.claimedAt ?? claimedAt } : row)));
+      setBoardTab("claimed");
+      setBoardKind("all");
+      try {
+        const rows = await readShells(shellsAddress);
+        setShells((prev) => {
+          const merged = patchById(prev, rows, id);
+          return merged.map((row) => (row.id === id ? { ...row, claimed: true, claimedAt: row.claimedAt ?? claimedAt } : row));
+        });
+        setBoard("ready");
+      } catch {
+        setBoard("ready");
+      }
     } catch (err) {
       const shell = shells.find((row) => row.id === id);
       if (isClaimTooEarly(err, shell?.unlockTime) || explain(err) === "Too early.") {
@@ -2495,11 +2553,21 @@ function Home() {
         });
         setStatus("");
         if (message === "Already claimed.") {
+          const claimedAt = Math.floor(Date.now() / 1000);
+          setShells((prev) => prev.map((row) => (row.id === id ? { ...row, claimed: true, claimedAt: row.claimedAt ?? claimedAt } : row)));
+          setBoardTab("claimed");
+          setBoardKind("all");
           const again = asAddress(SHELLS_ADDRESS);
           if (again) {
-            const rows = await readShells(again);
-            setShells((prev) => patchById(prev, rows, id));
-            setBoard(rows.length ? "ready" : "empty");
+            try {
+              const rows = await readShells(again);
+              setShells((prev) => {
+                const merged = patchById(prev, rows, id);
+                return merged.map((row) => (row.id === id ? { ...row, claimed: true, claimedAt: row.claimedAt ?? claimedAt } : row));
+              });
+            } catch {
+              // The card is already marked claimed.
+            }
           }
         }
         return;
@@ -2615,7 +2683,7 @@ function Home() {
     ...(boardSort === "claim"
       ? []
       : boardDrip.map((box) => ({
-          at: box.createdBlock ?? null,
+          at: boardTab === "claimed" ? (box.claimedAt ?? box.createdBlock ?? null) : (box.createdBlock ?? null),
           key: `drip:${box.home}:${box.id}`,
           when: box.ends,
           id: box.id,
@@ -2623,7 +2691,7 @@ function Home() {
           box,
         }))),
     ...boardQuiet.map((box) => ({
-      at: box.createdBlock ?? null,
+      at: boardTab === "claimed" ? (box.claimedAt ?? box.createdBlock ?? null) : (box.createdBlock ?? null),
       key: `quiet:${box.id}`,
       when: box.claimableAt,
       id: box.id,
@@ -2631,7 +2699,7 @@ function Home() {
       box,
     })),
     ...boardShells.map((shell) => ({
-      at: shell.createdBlock ?? null,
+      at: boardTab === "claimed" ? (shell.claimedAt ?? shell.createdBlock ?? null) : (shell.createdBlock ?? null),
       key: `shell:${shell.id}`,
       when: shell.unlockTime,
       id: shell.id,
@@ -2639,7 +2707,7 @@ function Home() {
       shell,
     })),
     ...boardNft.map((shell) => ({
-      at: shell.createdBlock ?? null,
+      at: boardTab === "claimed" ? (shell.claimedAt ?? shell.createdBlock ?? null) : (shell.createdBlock ?? null),
       key: `nft:${shell.id}`,
       when: shell.unlockTime,
       id: shell.id,

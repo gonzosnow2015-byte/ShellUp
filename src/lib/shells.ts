@@ -2538,6 +2538,7 @@ export type NftHoldRow = {
   tokenId: bigint;
   unlockTime: number;
   claimed: boolean;
+  claimedAt?: number | null;
   createdBlock?: number | null;
   note: string;
 };
