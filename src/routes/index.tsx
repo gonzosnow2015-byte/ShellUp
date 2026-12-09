@@ -122,6 +122,7 @@ async function paintSharePlate(
   claimed: boolean,
   id: number,
   photo?: HTMLImageElement | null,
+  fadePhoto = false,
 ): Promise<HTMLCanvasElement> {
   const canvas = document.createElement("canvas");
   canvas.width = PLATE_W;
@@ -215,6 +216,7 @@ async function paintSharePlate(
     ctx.arcTo(x, y, x + size, y, radius);
     ctx.closePath();
     ctx.clip();
+    if (fadePhoto) ctx.globalAlpha = 0.55;
     const scale = Math.max(size / photo.width, size / photo.height);
     const w = photo.width * scale;
     const h = photo.height * scale;
@@ -2868,6 +2870,15 @@ function Home() {
     return <img className="nft-shell-thumb token-mark" src={src} alt="" />;
   }
 
+  function tokenArt(token: string): { src: string; faded: boolean } {
+    const key = token.toLowerCase();
+    if (key === "0x0000000000000000000000000000000000000000") return { src: "/monad-logomark.png", faded: false };
+    if (key === MONCHEL.toLowerCase()) return { src: "/monchel-token.png", faded: false };
+    const found = tokenPics[key];
+    if (found) return { src: found, faded: false };
+    return { src: "/token-fallback.jpg", faded: true };
+  }
+
   function shellCard(shell: ShellRow) {
     const shared = shell.note.startsWith(SHARE_MARK);
     const noteText = shared ? shell.note.slice(SHARE_MARK.length) : shell.note;
@@ -3022,9 +3033,25 @@ function Home() {
             type="button"
             className="shell-share"
             onClick={() => {
-              void paintSharePlate(plateLock(shell, shells), cardTitle.trim() || "Shell", amountLabel, formatWhen(shell.unlockTime), shell.claimed, shell.id).then((canvas) => {
+              void (async () => {
+                const art = tokenArt(shell.token);
+                let src = art.src;
+                if (src.startsWith("https://")) {
+                  src = (await nftPictureData({ data: { url: src } }).catch(() => "")) || "/token-fallback.jpg";
+                }
+                const photo = await loadCanvasImage(src);
+                const canvas = await paintSharePlate(
+                  plateLock(shell, shells),
+                  cardTitle.trim() || "Shell",
+                  amountLabel,
+                  formatWhen(shell.unlockTime),
+                  shell.claimed,
+                  shell.id,
+                  photo,
+                  art.faded || src === "/token-fallback.jpg",
+                );
                 setSharePic({ id: shell.id, url: canvas.toDataURL("image/png") });
-              });
+              })();
             }}
           >
             Save image
