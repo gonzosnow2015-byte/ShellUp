@@ -23,6 +23,8 @@ export function mergeRow<T extends object>(old: T, inc: T): T {
     const now = n[key];
     if (now === null || now === undefined) {
       out[key] = was; // a read that could not fetch a field never blanks it
+    } else if (key === "createdBlock" && typeof was === "number") {
+      out[key] = was; // the create block is write-once, so a later read cannot move the card
     } else if (typeof was === "boolean") {
       out[key] = was || (now as boolean); // claimed / settled / cancelled / sold only move forward
     } else if (typeof was === "bigint" && typeof now === "bigint" && FORWARD_NUMBERS.has(key)) {

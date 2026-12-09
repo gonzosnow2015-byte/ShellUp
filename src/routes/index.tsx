@@ -371,20 +371,18 @@ function rememberNftSale(seller: string, deal: NftDeal) {
   localStorage.setItem("nft-sale-records", JSON.stringify(saved));
 }
 
-function readDripTitles(): Record<number, string> {
+function readDripTitles(): Record<string, string> {
   if (typeof localStorage === "undefined") return {};
   try {
     const raw = localStorage.getItem("drip-titles");
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, string>;
-    const next: Record<number, string> = {};
+    const next: Record<string, string> = {};
     for (const [id, title] of Object.entries(parsed)) {
       if (typeof title !== "string") continue;
       const trimmed = title.trim();
       if (!trimmed) continue;
-      const num = Number(id);
-      if (!Number.isInteger(num)) continue;
-      next[num] = trimmed;
+      next[id] = trimmed;
     }
     return next;
   } catch {
@@ -492,15 +490,13 @@ function arrivalAt(kind: string, id: number): number {
 
 function byShellAge(dir: "new" | "old") {
   const newest = dir === "new";
-  // A total order: cards with no known date form one block (by id) so a date arriving later for one
-  // card moves only that card. The old comparator mixed "by date" and "by id", which is not a
-  // consistent order and made the list reshuffle between refreshes.
-  return (a: { at: number | null; id: number }, b: { at: number | null; id: number }) => {
-    if (a.at == null && b.at == null) return newest ? b.id - a.id : a.id - b.id;
-    if (a.at == null) return newest ? -1 : 1;
-    if (b.at == null) return newest ? 1 : -1;
-    if (a.at !== b.at) return newest ? b.at - a.at : a.at - b.at;
-    return newest ? b.id - a.id : a.id - b.id;
+  // Created block is the only clock. Cards with no block stay below cards that have one,
+  // so an old undated card can never sit on top of a lock that just confirmed.
+  return (a: { at: number | null; key: string }, b: { at: number | null; key: string }) => {
+    if (a.at != null && b.at != null && a.at !== b.at) return newest ? b.at - a.at : a.at - b.at;
+    if (a.at == null && b.at != null) return 1;
+    if (a.at != null && b.at == null) return -1;
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   };
 }
 
@@ -686,7 +682,7 @@ function Home() {
   const [dripHours, setDripHours] = useState<"1" | "6" | "12">("1");
   const [dripNote, setDripNote] = useState("");
   const [dripTitle, setDripTitle] = useState("");
-  const [dripTitles, setDripTitles] = useState<Record<number, string>>(readDripTitles);
+  const [dripTitles, setDripTitles] = useState<Record<string, string>>(readDripTitles);
   const [dripToken, setDripToken] = useState<"mon" | "monchel" | "paste">("paste");
   const [dripPaste, setDripPaste] = useState("");
   const [dripPreview, setDripPreview] = useState<{ address: `0x${string}`; symbol: string } | null>(null);
@@ -1617,7 +1613,7 @@ function Home() {
     }
   }
 
-  async function showNewShells(shellsAddress: `0x${string}`, signer: `0x${string}`, before: number) {
+  async function showNewShells(shellsAddress: `0x${string}`, signer: `0x${string}`, before: number, block: number) {
     try {
       const after = await readShellCount(shellsAddress);
       if (after <= before) return;
@@ -1627,14 +1623,14 @@ function Home() {
         const row = await readShell(shellsAddress, id);
         if (!row) continue;
         if (row.sender.toLowerCase() !== mine && row.recipient.toLowerCase() !== mine) continue;
-        found.push(row);
+        found.push({ ...row, createdBlock: block });
       }
       if (!found.length) return;
       shellsGen.current += 1;
       setShells((prev) => {
         const known = new Set(prev.map((row) => row.id));
         const extra = found.filter((row) => !known.has(row.id));
-        return extra.length ? [...extra, ...prev] : prev;
+        return extra.length ? lockById(prev, extra) : prev;
       });
       setBoard("ready");
     } catch {
@@ -1697,7 +1693,7 @@ function Home() {
         return;
       }
       const before = await readShellCount(shellsAddress);
-      await createShell({
+      const block = await createShell({
         shells: shellsAddress,
         account: signer,
         recipient: to,
@@ -1707,7 +1703,7 @@ function Home() {
         note: trimmed,
         onStatus: setStatus,
       });
-      await showNewShells(shellsAddress, signer, before);
+      await showNewShells(shellsAddress, signer, before, block);
       setAmount("");
       setNote("");
       setTitle("");
@@ -1767,7 +1763,7 @@ function Home() {
         return;
       }
       const before = await readShellCount(shellsAddress);
-      await createShell({
+      const block = await createShell({
         shells: shellsAddress,
         account: signer,
         recipient: to,
@@ -1777,7 +1773,7 @@ function Home() {
         note: trimmed,
         onStatus: setStatus,
       });
-      await showNewShells(shellsAddress, signer, before);
+      await showNewShells(shellsAddress, signer, before, block);
       setVestAmount("");
       setVestNote("");
       setStatus("");
@@ -1845,7 +1841,7 @@ function Home() {
       }
       for (const item of planned) {
         const before = await readShellCount(shellsAddress);
-        await createShell({
+        const block = await createShell({
           shells: shellsAddress,
           account: signer,
           recipient: item.recipient,
@@ -1856,7 +1852,7 @@ function Home() {
           onStatus: setStatus,
         });
         done.push(item.index);
-        await showNewShells(shellsAddress, signer, before);
+        await showNewShells(shellsAddress, signer, before, block);
       }
       setSplitRows((rows) => rows.map((row, index) => (done.includes(index) ? { address: "", amount: "", date: "" } : row)));
       setVestNote("");
@@ -1942,7 +1938,7 @@ function Home() {
           return;
         }
         const before = await readShellCount(shellsAddress);
-        await createShell({
+        const block = await createShell({
           shells: shellsAddress,
           account: signer,
           recipient: to,
@@ -1952,10 +1948,10 @@ function Home() {
           note: marked,
           onStatus: setStatus,
         });
-        await showNewShells(shellsAddress, signer, before);
+        await showNewShells(shellsAddress, signer, before, block);
         await refreshShells(shellsAddress);
       } else {
-        await createQuiet({
+        const block = await createQuiet({
           account: signer,
           recipient: to,
           token,
@@ -1964,9 +1960,14 @@ function Home() {
           note: stored,
           onStatus: setStatus,
         });
-        // Fast path: only the newest cards, so the new lock lands in about a second.
         const quietRows = await readQuietBoxes(undefined, { newest: 12 });
-        setQuietBoxes((prev) => lockById(prev, quietRows));
+        setQuietBoxes((prev) => {
+          const known = new Set(prev.map((row) => row.id));
+          return lockById(
+            prev,
+            quietRows.map((row) => (known.has(row.id) ? row : { ...row, createdBlock: block })),
+          );
+        });
       }
       setInheritAmount("");
       setInheritNote("");
@@ -2014,8 +2015,8 @@ function Home() {
         return;
       }
       const title = dripTitle.trim();
-      const known = new Set(drips.map((box) => box.id));
-      await createDrip({
+      const known = new Set(drips.map((box) => dripKey(box)));
+      const block = await createDrip({
         account: signer,
         recipient: to,
         token,
@@ -2024,17 +2025,18 @@ function Home() {
         note: message,
         onStatus: setStatus,
       });
-      // Fast path: only the newest cards, so the new drip lock lands in about a second.
       const rows = await readDripBoxes(undefined, { newest: 12 });
-      setDrips((prev) => lockDrips(prev, rows));
+      const stamped = rows.map((box) => (known.has(dripKey(box)) ? box : { ...box, createdBlock: block }));
+      setDrips((prev) => lockDrips(prev, stamped));
       if (title) {
-        const created = rows
-          .filter((box) => !known.has(box.id) && box.sender.toLowerCase() === signer.toLowerCase())
+        const created = stamped
+          .filter((box) => !known.has(dripKey(box)) && box.sender.toLowerCase() === signer.toLowerCase())
           .sort((a, b) => b.id - a.id)[0];
         if (created) {
           setDripTitles((prev) => {
             const next = { ...readDripTitles(), ...prev };
-            if (!next[created.id]) next[created.id] = title;
+            const key = dripKey(created);
+            if (!next[key]) next[key] = title;
             try {
               localStorage.setItem("drip-titles", JSON.stringify(next));
             } catch {
@@ -2090,7 +2092,7 @@ function Home() {
         setStatus("Message is too long.");
         return;
       }
-      await createPot({
+      const block = await createPot({
         account: signer,
         recipient: to,
         amountText: steadyPot,
@@ -2101,7 +2103,13 @@ function Home() {
         onStatus: setStatus,
       });
       const potRows = await readPots(undefined, { newest: 12 });
-      setPots((prev) => lockPots(prev, potRows));
+      setPots((prev) => {
+        const known = new Set(prev.map((row) => potKey(row)));
+        return lockPots(
+          prev,
+          potRows.map((row) => (known.has(potKey(row)) ? row : { ...row, createdBlock: block })),
+        );
+      });
       setSteadyPot("");
       setSteadyNote("");
       setSteadyTitle("");
@@ -2174,7 +2182,7 @@ function Home() {
     }
   }
 
-  async function refreshNftDeals() {
+  async function refreshNftDeals(block?: number) {
     try {
       const rows = await readNftDeals();
       const holders = await readSealHolders(rows, asAddress(account) ?? undefined);
@@ -2183,7 +2191,11 @@ function Home() {
         const holder = holders[index];
         if (holder) owners[deal.id] = holder.toLowerCase();
       });
-      setNftDeals((prev) => keepDeals(prev, rows));
+      setNftDeals((prev) => {
+        const known = new Set(prev.map((deal) => deal.id));
+        const stamped = block == null ? rows : rows.map((deal) => (known.has(deal.id) ? deal : { ...deal, createdBlock: block }));
+        return keepDeals(prev, stamped);
+      });
       setSealOwners((prev) => ({ ...prev, ...owners }));
     } catch {
       // Keep the offers already on the board.
@@ -2231,7 +2243,7 @@ function Home() {
         return;
       }
       const collection = nftOffer.collection;
-      await createNftDeal({
+      const block = await createNftDeal({
         account: signer,
         collection,
         sealId: BigInt(nftOffer.tokenId),
@@ -2252,7 +2264,7 @@ function Home() {
       setNftNote("");
       setNftLockFault("");
       setStatus("");
-      await refreshNftDeals();
+      await refreshNftDeals(block);
     } catch (err) {
       setStatus("");
       setNftLockFault(nftReason(err).trim() || "The call reverted.");
@@ -2295,7 +2307,7 @@ function Home() {
         setNftLockFault("Pick an NFT.");
         return;
       }
-      await createNftHold({
+      const block = await createNftHold({
         account: signer,
         collection,
         tokenId: BigInt(nftPick.tokenId),
@@ -2309,7 +2321,13 @@ function Home() {
       setNftLockFault("");
       setStatus("");
       const holdRows = await readNftHolds();
-      setNftHolds((prev) => lockById(prev, holdRows));
+      setNftHolds((prev) => {
+        const known = new Set(prev.map((row) => row.id));
+        return lockById(
+          prev,
+          holdRows.map((row) => (known.has(row.id) ? row : { ...row, createdBlock: block })),
+        );
+      });
     } catch (err) {
       setStatus("");
       setNftLockFault(nftReason(err).trim() || "The call reverted.");
@@ -2587,7 +2605,8 @@ function Home() {
     ...(boardSort === "claim"
       ? []
       : boardPots.map((box) => ({
-          at: boardTab === "all" ? box.start || null : box.start || null,
+          at: box.createdBlock ?? null,
+          key: `pot:${box.home}:${box.id}`,
           when: box.end,
           id: box.id,
           card: "pot" as const,
@@ -2596,35 +2615,40 @@ function Home() {
     ...(boardSort === "claim"
       ? []
       : boardDrip.map((box) => ({
-          at: boardTab === "all" ? (box.createdAt == null && box.claimedAt == null ? null : Math.max(box.createdAt ?? 0, box.claimedAt ?? 0)) : box.createdAt,
+          at: box.createdBlock ?? null,
+          key: `drip:${box.home}:${box.id}`,
           when: box.ends,
           id: box.id,
           card: "drip" as const,
           box,
         }))),
     ...boardQuiet.map((box) => ({
-      at: boardTab === "all" ? (box.createdAt == null && box.claimedAt == null ? null : Math.max(box.createdAt ?? 0, box.claimedAt ?? 0)) : box.createdAt,
+      at: box.createdBlock ?? null,
+      key: `quiet:${box.id}`,
       when: box.claimableAt,
       id: box.id,
       card: "quiet" as const,
       box,
     })),
     ...boardShells.map((shell) => ({
-      at: boardTab === "all" ? (shell.createdAt == null && shell.claimedAt == null ? null : Math.max(shell.createdAt ?? 0, shell.claimedAt ?? 0)) : shell.createdAt,
+      at: shell.createdBlock ?? null,
+      key: `shell:${shell.id}`,
       when: shell.unlockTime,
       id: shell.id,
       card: "shell" as const,
       shell,
     })),
     ...boardNft.map((shell) => ({
-      at: arrivalAt("nft", shell.id),
+      at: shell.createdBlock ?? null,
+      key: `nft:${shell.id}`,
       when: shell.unlockTime,
       id: shell.id,
       card: "nft" as const,
       nft: shell,
     })),
     ...boardEscrow.map((deal) => ({
-      at: arrivalAt("deal", deal.id),
+      at: deal.createdBlock ?? null,
+      key: `deal:${deal.id}`,
       when: deal.deadline,
       id: deal.id,
       card: "deal" as const,
@@ -2691,9 +2715,9 @@ function Home() {
     return true;
   });
   const communityCards = [
-    ...communityShown.map((shell) => ({ at: shell.createdAt, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell })),
-    ...communityNft.map((shell) => ({ at: null as number | null, when: shell.unlockTime, id: shell.id, card: "nft" as const, nft: shell })),
-    ...communityDeals.map((deal) => ({ at: null as number | null, when: deal.deadline, id: deal.id, card: "deal" as const, deal })),
+    ...communityShown.map((shell) => ({ at: shell.createdBlock ?? null, key: `shell:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell })),
+    ...communityNft.map((shell) => ({ at: shell.createdBlock ?? null, key: `nft:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "nft" as const, nft: shell })),
+    ...communityDeals.map((deal) => ({ at: deal.createdBlock ?? null, key: `deal:${deal.id}`, when: deal.deadline, id: deal.id, card: "deal" as const, deal })),
   ].sort(
       communitySort === "claim"
         ? (a, b) => a.when - b.when || a.id - b.id
@@ -2707,22 +2731,13 @@ function Home() {
               const priceB = right ? bagPrices[bagToken(right.token)] : null;
               const valueA = left && priceA != null ? bagUsd(left.amount, left.decimals, priceA) : null;
               const valueB = right && priceB != null ? bagUsd(right.amount, right.decimals, priceB) : null;
-              if (valueA == null && valueB == null) return b.id - a.id;
+              if (valueA == null && valueB == null) return a.key < b.key ? -1 : 1;
               if (valueA == null) return 1;
               if (valueB == null) return -1;
               if (valueA !== valueB) return valueB - valueA;
-              return b.id - a.id;
+              return a.key < b.key ? -1 : 1;
             }
-          : (a, b) => {
-              const age = byShellAge(communitySort === "bag" ? "new" : communitySort);
-              const nftA = a.card !== "shell" && a.at == null;
-              const nftB = b.card !== "shell" && b.at == null;
-              if (nftA || nftB) {
-                if (nftA && nftB) return communitySort === "old" ? a.id - b.id : b.id - a.id;
-                return communitySort === "old" ? (nftA ? 1 : -1) : nftA ? -1 : 1;
-              }
-              return age(a, b);
-            },
+          : (a, b) => byShellAge(communitySort === "bag" ? "new" : communitySort)(a, b),
     );
   const amountValue = Number(amount.trim());
   const shellReady = Number.isFinite(amountValue) && amountValue > 0;
@@ -2982,7 +2997,8 @@ function Home() {
     const isRecipient = me !== "" && box.recipient.toLowerCase() === me;
     const open = box.claimed < box.amount;
     const amountLabel = `${formatAmount(box.amount, box.decimals)} ${box.symbol}`;
-    const cardTitle = box.note.trim() || "Drip";
+    const saved = dripTitles[dripKey(box)] || dripTitles[String(box.id)];
+    const cardTitle = (saved || box.note).trim() || "Drip";
     return (
       <article className="shell" key={`drip-${box.home}-${box.id}`}>
         <p className="uncrackable text-sm">Drip - Slowly...then all at once</p>

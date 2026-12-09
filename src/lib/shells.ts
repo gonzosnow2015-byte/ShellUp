@@ -176,6 +176,12 @@ export const publicClient = createPublicClient({
   batch: { multicall: { batchSize: 200_000, wait: 8 } },
 });
 
+async function settledBlock(hash: `0x${string}`): Promise<number> {
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error("Transaction failed.");
+  return Number(receipt.blockNumber);
+}
+
 export type ShellRow = {
   id: number;
   token: Address;
@@ -186,6 +192,7 @@ export type ShellRow = {
   claimed: boolean;
   claimedAt: number | null;
   createdAt: number | null;
+  createdBlock?: number | null;
   note: string;
   symbol: string;
   decimals: number;
@@ -797,7 +804,7 @@ export async function createShell(args: {
   unlockTime: bigint;
   note: string;
   onStatus: (message: string) => void;
-}): Promise<void> {
+}): Promise<number> {
   if (noteBytes(args.note) > NOTE_MAX) throw new Error("note");
   const chainId = await currentChainId();
   if (chainId !== MONAD_ID) {
@@ -864,7 +871,7 @@ export async function createShell(args: {
         functionName: "createERC20",
         args: [tokenAddress, amount, args.recipient, args.unlockTime, args.note],
       });
-  await publicClient.waitForTransactionReceipt({ hash });
+  return settledBlock(hash);
 }
 
 export async function claimShell(args: {
@@ -981,6 +988,7 @@ export type QuietBox = {
   cancelled: boolean;
   claimedAt: number | null;
   createdAt: number | null;
+  createdBlock?: number | null;
   note: string;
   symbol: string;
   decimals: number;
@@ -1179,7 +1187,7 @@ export async function createQuiet(args: {
   interval: bigint;
   note: string;
   onStatus: (message: string) => void;
-}): Promise<void> {
+}): Promise<number> {
   if (noteBytes(args.note) > NOTE_MAX) throw new Error("note");
   await onMonad(args.onStatus);
   const stamp = await stampOf(QUIET);
@@ -1236,7 +1244,7 @@ export async function createQuiet(args: {
         functionName: "createERC20",
         args: [tokenAddress, amount, args.recipient, args.interval, args.note],
       });
-  await publicClient.waitForTransactionReceipt({ hash });
+  return settledBlock(hash);
 }
 
 async function quietAct(
@@ -1345,6 +1353,7 @@ export type DripBox = {
   claimed: bigint;
   claimedAt: number | null;
   createdAt: number | null;
+  createdBlock?: number | null;
   ends: number;
   note: string;
   symbol: string;
@@ -1444,7 +1453,7 @@ export async function createDrip(args: {
   duration: bigint;
   note: string;
   onStatus: (message: string) => void;
-}): Promise<void> {
+}): Promise<number> {
   if (noteBytes(args.note) > NOTE_MAX) throw new Error("note");
   await onMonad(args.onStatus);
   const stamp = await stampOf(DRIP_NEXT);
@@ -1501,7 +1510,7 @@ export async function createDrip(args: {
         functionName: "createERC20",
         args: [tokenAddress, amount, args.recipient, args.duration, args.note],
       });
-  await publicClient.waitForTransactionReceipt({ hash });
+  return settledBlock(hash);
 }
 
 export async function dripClaim(account: Address, id: number, home: Address, onStatus: (message: string) => void): Promise<void> {
@@ -1610,6 +1619,7 @@ export type PotBox = {
   claimable: bigint;
   start: number;
   end: number;
+  createdBlock?: number | null;
   title: string;
   note: string;
   symbol: string;
@@ -1711,7 +1721,7 @@ export async function createPot(args: {
   title: string;
   note: string;
   onStatus: (message: string) => void;
-}): Promise<void> {
+}): Promise<number> {
   if (noteBytes(args.note) > NOTE_MAX) throw new Error("note");
   await onMonad(args.onStatus);
   const stamp = await publicClient.readContract({
@@ -1771,7 +1781,7 @@ export async function createPot(args: {
         functionName: "createERC20",
         args: [tokenAddress, amount, args.recipient, args.duration, args.title, args.note],
       });
-  await publicClient.waitForTransactionReceipt({ hash });
+  return settledBlock(hash);
 }
 
 export async function potClaim(account: Address, id: number, home: Address, onStatus: (message: string) => void): Promise<void> {
@@ -1885,6 +1895,7 @@ export type NftDeal = {
   sold: boolean;
   collected: boolean;
   cancelled: boolean;
+  createdBlock?: number | null;
   note: string;
 };
 
@@ -2312,7 +2323,7 @@ export async function createNftDeal(args: {
   note: string;
   payment?: Address;
   onStatus: (message: string) => void;
-}): Promise<void> {
+}): Promise<number> {
   const chainId = await currentChainId();
   if (chainId !== MONAD_ID) {
     args.onStatus("Switch to Monad.");
@@ -2374,7 +2385,7 @@ export async function createNftDeal(args: {
     }
   }
   try {
-    await publicClient.waitForTransactionReceipt({ hash });
+    return await settledBlock(hash);
   } catch (err) {
     nftRevert(err);
   }
@@ -2469,7 +2480,7 @@ export async function createNftHold(args: {
   unlockTime: bigint;
   note: string;
   onStatus: (message: string) => void;
-}): Promise<void> {
+}): Promise<number> {
   await onMonad(args.onStatus);
   if (args.unlockTime < BigInt(Math.floor(Date.now() / 1000)) + 3600n) {
     throw new Error("Unlock must be at least 1 hour ahead.");
@@ -2512,7 +2523,7 @@ export async function createNftHold(args: {
     nftRevert(err);
   }
   try {
-    await publicClient.waitForTransactionReceipt({ hash });
+    return await settledBlock(hash);
   } catch (err) {
     nftRevert(err);
   }
@@ -2527,6 +2538,7 @@ export type NftHoldRow = {
   tokenId: bigint;
   unlockTime: number;
   claimed: boolean;
+  createdBlock?: number | null;
   note: string;
 };
 
