@@ -3363,7 +3363,7 @@ function Home() {
     const telegramText = [title, noteText, lockLine].filter((line) => line.trim()).join("\n");
     const picture = nftPics[`${shell.collection.toLowerCase()}:${shell.tokenId.toString()}`] ?? "";
     return (
-      <article className="shell nft-card" key={`hold-${shell.id}`}>
+      <article className="shell" key={`hold-${shell.id}`}>
         {shell.claimed ? <p className="claimed-stamp">CLAIMED</p> : null}
         <p className="shell-id">
           <a
@@ -3493,7 +3493,7 @@ function Home() {
     const key = `${deal.collection.toLowerCase()}:${deal.sealId.toString()}`;
     const title = nftNames[key] || `#${deal.sealId.toString()}`;
     return (
-      <article className="shell nft-card" key={`deal-${deal.id}`}>
+      <article className="shell" key={`deal-${deal.id}`}>
         {deal.cancelled ? <p className="claimed-stamp">CANCELLED</p> : null}
         {deal.collected && isBuyer ? <p className="claimed-stamp">CLAIMED</p> : null}
         {deal.sold && !isBuyer && !deal.cancelled ? <p className="claimed-stamp">SOLD</p> : null}

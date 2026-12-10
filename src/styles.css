@@ -926,8 +926,14 @@ textarea.control {
   gap: 0.75rem;
 }
 
-.nft-offer-row {
+.shell > .nft-shell-row {
+  width: 100%;
   align-items: center;
+}
+
+.shell > .nft-shell-row > .nft-shell-thumb {
+  align-self: center;
+  margin: 0;
 }
 
 .nft-shell-copy {
