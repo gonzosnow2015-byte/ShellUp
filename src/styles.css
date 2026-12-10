@@ -190,7 +190,7 @@
 
 @media (min-width: 768px) {
   .page {
-    padding-top: 5rem;
+    padding-top: 3.35rem;
   }
 
   .page > header {
@@ -244,7 +244,7 @@
   right: calc(100% + 0.45rem);
   top: 50%;
   transform: translateY(-50%);
-  height: 4rem;
+  height: 4.25rem;
   width: auto;
   max-width: none;
   object-fit: contain;
@@ -257,7 +257,7 @@
   text-align: center;
   font-family: var(--font-anta);
   font-weight: 400;
-  font-size: 4.375rem;
+  font-size: 4.625rem;
   line-height: 1.05;
   color: #c9a4e4;
   -webkit-text-stroke: 1px #0a0614;
@@ -1362,11 +1362,11 @@ textarea.control {
 
 @media (max-width: 480px) {
   .brand-title {
-    font-size: 3.4375rem;
+    font-size: 3.65rem;
   }
 
   .monchel {
-    height: 3.2rem;
+    height: 3.4rem;
     filter: drop-shadow(0 0 14px rgba(236, 186, 70, 0.75));
   }
 }
@@ -1374,7 +1374,16 @@ textarea.control {
 @media (min-width: 768px) {
   .page {
     max-width: 76rem;
-    padding: 5rem 1.5rem 4rem;
+    padding: 3.35rem 1.5rem 4rem;
+  }
+
+  .brand-lockup {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .slogan {
+    margin-bottom: 2.85rem;
   }
 
   .lead {
