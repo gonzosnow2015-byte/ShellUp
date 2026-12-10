@@ -178,12 +178,20 @@ async function paintSharePlate(
   }
   const x = 72;
   const max = 660;
+  const amountText = amount.trim() || "0";
+  const fitAmount = (start: number) => {
+    let size = start;
+    ctx.font = `600 ${size}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
+    while (size > 34 && ctx.measureText(amountText).width > max) {
+      size -= 2;
+      ctx.font = `600 ${size}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
+    }
+    return size;
+  };
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
   ctx.font = '600 68px "Outfit", ui-sans-serif, system-ui, sans-serif';
   const titles = wrapCanvasLines(ctx, title || "Shell", max).slice(0, 3);
-  ctx.font = '600 88px "Outfit", ui-sans-serif, system-ui, sans-serif';
-  const amounts = wrapCanvasLines(ctx, amount, max).slice(0, 2);
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   const unlocks = wrapCanvasLines(ctx, `${claimed ? "Unlocked" : "Unlocks"} ${when}`, max).slice(0, 2);
   let y = 160;
@@ -207,9 +215,10 @@ async function paintSharePlate(
   fillGold(kind, 92);
   if (photo) {
     y += 16;
-    const amountStep = 78;
+    const amountSize = fitAmount(62);
+    const amountStep = Math.max(64, Math.round(amountSize * 1.26));
     const shelledStep = 86;
-    const tail = amounts.length * amountStep + shelledStep + unlocks.length * 56 + 28;
+    const tail = amountStep + shelledStep + unlocks.length * 56 + 28;
     const room = 824 - y - tail;
     const size = Math.max(168, Math.min(300, room));
     const radius = 28;
@@ -241,23 +250,18 @@ async function paintSharePlate(
     ctx.stroke();
     ctx.restore();
     y += size + 20;
-    ctx.font = '600 62px "Outfit", ui-sans-serif, system-ui, sans-serif';
-    for (const line of amounts) {
-      fillGold(line, y);
-      y += amountStep;
-    }
-    y -= 6;
+    ctx.font = `600 ${amountSize}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
+    fillGold(amountText, y);
+    y += amountStep - 6;
     ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
     fillGold("has been shelled up", y);
     y += shelledStep;
   } else {
     y += 36;
-    ctx.font = '600 88px "Outfit", ui-sans-serif, system-ui, sans-serif';
-    for (const line of amounts) {
-      fillGold(line, y);
-      y += 118;
-    }
-    y -= 28;
+    const amountSize = fitAmount(88);
+    ctx.font = `600 ${amountSize}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
+    fillGold(amountText, y);
+    y += Math.round(amountSize * 1.05);
     ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
     fillGold("has been shelled up", y);
     y += 104;
