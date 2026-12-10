@@ -2881,8 +2881,8 @@ function Home() {
     return true;
   });
   const communityCards = [
-    ...communityShown.map((shell) => ({ at: madeAt(shell), key: `shell:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell })),
-    ...communityNft.map((shell) => ({ at: madeAt(shell), key: `nft:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "nft" as const, nft: shell })),
+    ...communityShown.map((shell) => ({ at: communityTab === "claimed" ? (shell.claimedAt ?? madeAt(shell)) : madeAt(shell), key: `shell:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell })),
+    ...communityNft.map((shell) => ({ at: communityTab === "claimed" ? (shell.claimedAt ?? madeAt(shell)) : madeAt(shell), key: `nft:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "nft" as const, nft: shell })),
     ...communityDeals.map((deal) => ({ at: madeAt(deal), key: `deal:${deal.id}`, when: deal.deadline, id: deal.id, card: "deal" as const, deal })),
   ].sort(
       communitySort === "claim"
