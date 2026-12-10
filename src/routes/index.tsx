@@ -50,6 +50,8 @@ import {
   readShells,
   readShell,
   readShellCount,
+  lookupCreateTx,
+  txForBlock,
   readPastedToken,
   requestAccounts,
   shortAddr,
@@ -71,6 +73,26 @@ const WMON = "0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A";
 const TOKEN_UNREADABLE = "Can’t read this token — do not send Shell Up.";
 const EARLY_KEY = "shells-early";
 const SHARE_MARK = "BOARD:";
+function txHref(hash?: string | null): string | null {
+  return hash && hash.startsWith("0x") ? `https://monadvision.com/tx/${hash}` : null;
+}
+
+function TxDot({ hash }: { hash?: string | null }) {
+  const href = txHref(hash);
+  if (!href) {
+    return (
+      <span className="tx-dot" aria-hidden="true">
+        <span className="id-tip">Check tx</span>
+      </span>
+    );
+  }
+  return (
+    <a className="tx-dot" href={href} target="_blank" rel="noopener noreferrer" aria-label="Check tx">
+      <span className="id-tip">Check tx</span>
+    </a>
+  );
+}
+
 function boardNote(note: string, share: boolean): string {
   const body = note.trim();
   if (!share) return body;
@@ -1503,6 +1525,49 @@ function Home() {
       cancel = true;
     };
   }, [nftHolds, nftDeals]);
+  const txAsked = useRef(new Set<string>());
+  useEffect(() => {
+    const jobs: { key: string; run: () => Promise<string | null>; save: (hash: string) => void }[] = [];
+    const add = (key: string, run: () => Promise<string | null>, save: (hash: string) => void) => {
+      if (txAsked.current.has(key)) return;
+      jobs.push({ key, run, save });
+    };
+    for (const row of shells) {
+      if (row.createdTx || typeof row.createdBlock !== "number") continue;
+      add(`shell:${row.id}`, () => lookupCreateTx(SHELLS_ADDRESS, row.createdBlock!, row.id, "shell"), (hash) =>
+        setShells((prev) => prev.map((item) => (item.id === row.id && !item.createdTx ? { ...item, createdTx: hash } : item))),
+      );
+    }
+    for (const row of quietBoxes) {
+      if (row.createdTx || typeof row.createdBlock !== "number") continue;
+      add(`quiet:${row.id}`, () => lookupCreateTx(QUIET, row.createdBlock!, row.id, "quiet"), (hash) =>
+        setQuietBoxes((prev) => prev.map((item) => (item.id === row.id && !item.createdTx ? { ...item, createdTx: hash } : item))),
+      );
+    }
+    for (const row of nftHolds) {
+      if (row.createdTx || typeof row.createdBlock !== "number") continue;
+      add(`hold:${row.id}`, () => lookupCreateTx(NFT_HOLD, row.createdBlock!, row.id, "hold"), (hash) =>
+        setNftHolds((prev) => prev.map((item) => (item.id === row.id && !item.createdTx ? { ...item, createdTx: hash } : item))),
+      );
+    }
+    for (const row of nftDeals) {
+      if (row.createdTx || typeof row.createdBlock !== "number") continue;
+      add(`deal:${row.id}`, () => lookupCreateTx(row.home, row.createdBlock!, row.chainId, "deal"), (hash) =>
+        setNftDeals((prev) => prev.map((item) => (item.id === row.id && !item.createdTx ? { ...item, createdTx: hash } : item))),
+      );
+    }
+    for (const job of jobs) txAsked.current.add(job.key);
+    void (async () => {
+      for (let i = 0; i < jobs.length; i += 4) {
+        await Promise.all(
+          jobs.slice(i, i + 4).map(async (job) => {
+            const hash = await job.run();
+            if (hash) job.save(hash);
+          }),
+        );
+      }
+    })();
+  }, [shells, quietBoxes, nftHolds, nftDeals]);
   useEffect(
     () => saveBoard("owners", Object.entries(sealOwners).map(([id, owner]) => ({ id: Number(id), owner }))),
     [sealOwners],
@@ -1715,7 +1780,7 @@ function Home() {
         const row = await readShell(shellsAddress, id);
         if (!row) continue;
         if (row.sender.toLowerCase() !== mine && row.recipient.toLowerCase() !== mine) continue;
-        found.push({ ...row, createdBlock: block });
+        found.push({ ...row, createdBlock: block, createdTx: txForBlock(block) });
       }
       if (!found.length) return;
       shellsGen.current += 1;
@@ -2076,7 +2141,7 @@ function Home() {
           const known = new Set(prev.map((row) => row.id));
           return lockById(
             prev,
-            quietRows.map((row) => (known.has(row.id) ? row : { ...row, createdBlock: block })),
+            quietRows.map((row) => (known.has(row.id) ? row : { ...row, createdBlock: block, createdTx: txForBlock(block) })),
           );
         });
       }
@@ -2348,7 +2413,7 @@ function Home() {
           block == null || !newest
             ? rows
             : rows.map((deal) =>
-                deal.id === newest.id ? { ...deal, createdBlock: block, createdAt: deal.createdAt ?? Math.floor(Date.now() / 1000) } : deal,
+                deal.id === newest.id ? { ...deal, createdBlock: block, createdAt: deal.createdAt ?? Math.floor(Date.now() / 1000), createdTx: txForBlock(block) } : deal,
               );
         return keepDeals(prev, stamped);
       });
@@ -2484,7 +2549,7 @@ function Home() {
         return lockById(
           prev,
           newest
-            ? holdRows.map((row) => (row.id === newest.id ? { ...row, createdBlock: block, createdAt: Math.floor(Date.now() / 1000) } : row))
+            ? holdRows.map((row) => (row.id === newest.id ? { ...row, createdBlock: block, createdAt: Math.floor(Date.now() / 1000), createdTx: txForBlock(block) } : row))
             : holdRows,
         );
       });
@@ -3022,15 +3087,7 @@ function Home() {
             {cardNote ? <p className="shell-note">{cardNote}</p> : null}
           </div>
           <p className="shell-id">
-            <a
-              className="tx-dot"
-              href={`https://monadvision.com/address/${SHELLS_ADDRESS}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Check tx"
-            >
-              <span className="id-tip">Check tx</span>
-            </a>
+            <TxDot hash={shell.createdTx} />
             <span className="shell-id-num" onClick={() => showIdNote(`shell-${shell.id}`)}>
               #{shell.id}
               <span className="id-tip">This ID is important if you want to claim on Monadscan</span>
@@ -3186,15 +3243,7 @@ function Home() {
             {cardNote ? <p className="shell-note">{cardNote}</p> : null}
           </div>
           <p className="shell-id">
-            <a
-              className="tx-dot"
-              href={`https://monadvision.com/address/${QUIET}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Check tx"
-            >
-              <span className="id-tip">Check tx</span>
-            </a>
+            <TxDot hash={box.createdTx} />
             <span className="shell-id-num" onClick={() => showIdNote(`quiet-${box.id}`)}>
               #{box.id}
               <span className="id-tip">This ID is important if you want to claim on Monadscan</span>
@@ -3366,15 +3415,7 @@ function Home() {
       <article className="shell" key={`hold-${shell.id}`}>
         {shell.claimed ? <p className="claimed-stamp">CLAIMED</p> : null}
         <p className="shell-id">
-          <a
-            className="tx-dot"
-            href={`https://monadvision.com/address/${NFT_HOLD}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Check tx"
-          >
-            <span className="id-tip">Check tx</span>
-          </a>
+          <TxDot hash={shell.createdTx} />
           <span className="shell-id-num" onClick={() => showIdNote(`nft-${shell.id}`)}>
             #{shell.id}
             <span className="id-tip">This ID is important if you want to claim on Monadscan</span>
@@ -3498,15 +3539,7 @@ function Home() {
         {deal.collected && isBuyer ? <p className="claimed-stamp">CLAIMED</p> : null}
         {deal.sold && !isBuyer && !deal.cancelled ? <p className="claimed-stamp">SOLD</p> : null}
         <p className="shell-id">
-          <a
-            className="tx-dot"
-            href={`https://monadvision.com/address/${deal.home || NFT_ESCROW}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Check tx"
-          >
-            <span className="id-tip">Check tx</span>
-          </a>
+          <TxDot hash={deal.createdTx} />
           <span className="shell-id-num" onClick={() => showIdNote(`deal-${deal.id}`)}>
             #{deal.chainId}
             <span className="id-tip">This ID is important if you want to claim on Monadscan</span>

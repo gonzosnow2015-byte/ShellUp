@@ -9,6 +9,7 @@ import {
   isAddress,
   parseUnits,
   encodeAbiParameters,
+  parseAbiItem,
   type Address,
   type EIP1193Provider,
 } from "viem";
@@ -179,7 +180,16 @@ export const publicClient = createPublicClient({
 async function settledBlock(hash: `0x${string}`): Promise<number> {
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("Transaction failed.");
-  return Number(receipt.blockNumber);
+  const block = Number(receipt.blockNumber);
+  madeTx.set(block, hash);
+  return block;
+}
+
+const madeTx = new Map<number, string>();
+
+/** The hash of a shell that was just created in this tab, keyed by its block. */
+export function txForBlock(block: number): string | null {
+  return madeTx.get(block) ?? null;
 }
 
 export type ShellRow = {
@@ -192,6 +202,7 @@ export type ShellRow = {
   claimed: boolean;
   claimedAt: number | null;
   createdAt: number | null;
+  createdTx?: string | null;
   createdBlock?: number | null;
   note: string;
   symbol: string;
@@ -710,9 +721,11 @@ export async function readShells(shells: Address, onBatch?: (rows: ShellRow[]) =
     }
   }
   await stampLater(stampsP, ([claims, created]) => {
+    const txs = logTxs.get(`${shells.toLowerCase()}:${SHELL_CREATED_TOPIC}`);
     for (const row of acc) {
       row.claimedAt = claims.get(row.id) ?? row.claimedAt;
       row.createdAt = created.get(row.id) ?? row.createdAt;
+      row.createdTx = txs?.get(row.id) ?? row.createdTx ?? null;
     }
     onBatch?.(acc.map((row) => ({ ...row })));
   });
@@ -988,6 +1001,7 @@ export type QuietBox = {
   cancelled: boolean;
   claimedAt: number | null;
   createdAt: number | null;
+  createdTx?: string | null;
   createdBlock?: number | null;
   note: string;
   symbol: string;
@@ -1056,10 +1070,12 @@ export async function readQuietBoxes(onBatch?: (rows: QuietBox[]) => void, opts:
     }
   }
   await stampLater(extraP, ([cancelled, claims, created]) => {
+    const txs = logTxs.get(`${QUIET.toLowerCase()}:${BOX_CREATED_TOPIC}`);
     for (const row of acc) {
       row.cancelled = row.cancelled || cancelled.has(row.id);
       row.claimedAt = claims.get(row.id) ?? row.claimedAt;
       row.createdAt = created.get(row.id) ?? row.createdAt;
+      row.createdTx = txs?.get(row.id) ?? row.createdTx ?? null;
     }
     onBatch?.(acc.map((row) => ({ ...row })));
   });
@@ -1078,6 +1094,27 @@ const QUIET_CLAIMED_TOPIC =
   "0x6aa3eac93d079e5e100b1029be716caa33586c96aa4baac390669fb5c2a21212" as const;
 const DRIP_CLAIMED_TOPIC =
   "0x4ec90e965519d92681267467f775ada5bd214aa92c0dc93d90a5e880ce9ed026" as const;
+const DEAL_CREATED_TOPIC =
+  "0x7194db203154496ca35071e2fcdbc9d3dab04943ebac7e3f0e9f60c0e46575a2" as const;
+
+/** One block only. The public RPC rejects a wider log search. */
+export async function lookupCreateTx(address: Address, block: number, id: number, kind: "shell" | "quiet" | "hold" | "deal"): Promise<string | null> {
+  if (!Number.isInteger(block) || block < 0 || !Number.isInteger(id) || id < 0) return null;
+  const topic = kind === "quiet" ? BOX_CREATED_TOPIC : kind === "deal" ? DEAL_CREATED_TOPIC : SHELL_CREATED_TOPIC;
+  const idTopic = `0x${id.toString(16).padStart(64, "0")}` as `0x${string}`;
+  const bn = `0x${block.toString(16)}` as `0x${string}`;
+  try {
+    const logs = await publicClient.request({
+      method: "eth_getLogs",
+      params: [{ address, fromBlock: bn, toBlock: bn, topics: [topic, idTopic] }],
+    });
+    const hash = logs[0]?.transactionHash;
+    return typeof hash === "string" && hash.startsWith("0x") ? hash : null;
+  } catch {
+    return null;
+  }
+}
+const logTxs = new Map<string, Map<number, string>>();
 const blockClaimedAt = new Map<string, number>();
 
 // Log reads are only decoration (card dates and the cancelled flag). The public Monad RPC caps
@@ -1106,7 +1143,7 @@ async function claimTimes(address: Address, topic: `0x${string}`): Promise<Map<n
   if (failed && Date.now() - failed < LOG_BACKOFF) return last;
   const times = new Map<number, number>(last);
   const client = createPublicClient({ chain: monad, transport: http("https://rpc1.monad.xyz", { timeout: LOG_TIMEOUT, retryCount: 0 }) });
-  let logs: { topics: readonly `0x${string}`[]; blockNumber: `0x${string}` | null }[] = [];
+  let logs: { topics: readonly `0x${string}`[]; blockNumber: `0x${string}` | null; transactionHash?: `0x${string}` | null }[] = [];
   try {
     const latest = await client.getBlockNumber();
     const from = latest > 5_000_000n ? latest - 5_000_000n : 0n;
@@ -1129,16 +1166,19 @@ async function claimTimes(address: Address, topic: `0x${string}`): Promise<Map<n
       }
     }),
   );
+  const hashes = logTxs.get(cacheKey) ?? new Map<number, string>();
   for (const log of logs) {
     const idTopic = log.topics[1];
     if (!idTopic || !log.blockNumber) continue;
-    const at = blockClaimedAt.get(log.blockNumber);
-    if (at == null) continue;
     const id = Number(BigInt(idTopic));
     if (!Number.isInteger(id)) continue;
+    if (log.transactionHash && !hashes.has(id)) hashes.set(id, log.transactionHash);
+    const at = blockClaimedAt.get(log.blockNumber);
+    if (at == null) continue;
     const prev = times.get(id);
     if (prev == null || at > prev) times.set(id, at);
   }
+  logTxs.set(cacheKey, hashes);
   logTimes.set(cacheKey, times);
   return times;
 }
@@ -1409,7 +1449,7 @@ async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => vo
         amount: row[3],
         claimed: row[6],
         claimedAt: null,
-        createdAt: null,
+        createdAt: started ? Number(started) : null,
         ends,
         note: row[9],
         symbol: meta.symbol,
@@ -1428,7 +1468,7 @@ async function readDripContract(home: Address, onBatch?: (rows: DripBox[]) => vo
   await stampLater(stampsP, ([claims, created]) => {
     for (const row of mine) {
       row.claimedAt = claims.get(row.id) ?? row.claimedAt;
-      row.createdAt = created.get(row.id) ?? row.createdAt;
+      row.createdAt = row.createdAt ?? created.get(row.id) ?? row.createdAt;
     }
     onBatch?.(mine.map((row) => ({ ...row })));
   });
@@ -1897,6 +1937,7 @@ export type NftDeal = {
   cancelled: boolean;
   createdBlock?: number | null;
   createdAt?: number | null;
+  createdTx?: string | null;
   note: string;
 };
 
@@ -2542,8 +2583,81 @@ export type NftHoldRow = {
   claimedAt?: number | null;
   createdBlock?: number | null;
   createdAt?: number | null;
+  createdTx?: string | null;
   note: string;
 };
+
+const holdCreated = new Map<number, number>();
+const holdTx = new Map<number, string>();
+const holdAsked = new Set<number>();
+let holdScan: Promise<void> | null = null;
+const holdCreatedEvent = parseAbiItem(
+  "event ShellCreated(uint256 indexed id, address indexed sender, address indexed recipient, address collection, uint256 tokenId, uint256 unlockTime)",
+);
+
+/** The hold contract does not store a create time. One bounded log walk fills it, then it is cached. */
+async function fillHoldCreated(ids: number[]): Promise<void> {
+  const missing = ids.filter((id) => !holdCreated.has(id) && !holdAsked.has(id));
+  if (!missing.length) return;
+  if (holdScan) {
+    await holdScan;
+    return fillHoldCreated(ids);
+  }
+  holdScan = (async () => {
+    const client = createPublicClient({
+      chain: monad,
+      transport: http("https://rpc2.monad.xyz", { timeout: 12_000, retryCount: 0 }),
+    });
+    let latest: bigint;
+    try {
+      latest = await client.getBlockNumber();
+    } catch {
+      for (const id of missing) holdAsked.add(id);
+      return;
+    }
+    const span = 10_000n;
+    const lookback = 1_400_000n;
+    const stop = latest > lookback ? latest - lookback : 0n;
+    const blockTime = new Map<string, number>();
+    for (let to = latest; to > stop && missing.some((id) => !holdCreated.has(id)); ) {
+      const batch: Promise<void>[] = [];
+      for (let n = 0; n < 6 && to > stop; n++) {
+        const end = to;
+        const from = end > span ? end - span + 1n : 0n;
+        to = from - 1n;
+        batch.push(
+          (async () => {
+            try {
+              const logs = await client.getLogs({ address: NFT_HOLD, event: holdCreatedEvent, fromBlock: from, toBlock: end });
+              for (const log of logs) {
+                const id = Number(log.args.id);
+                if (!Number.isInteger(id) || holdCreated.has(id) || log.blockNumber == null) continue;
+                if (log.transactionHash) holdTx.set(id, log.transactionHash);
+                const key = log.blockNumber.toString();
+                let at = blockTime.get(key);
+                if (at == null) {
+                  const block = await client.getBlock({ blockNumber: log.blockNumber });
+                  at = Number(block.timestamp);
+                  blockTime.set(key, at);
+                }
+                holdCreated.set(id, at);
+              }
+            } catch {
+              // This window failed. The ids stay undated rather than sorting as new.
+            }
+          })(),
+        );
+      }
+      await Promise.all(batch);
+    }
+    for (const id of missing) holdAsked.add(id);
+  })();
+  try {
+    await holdScan;
+  } finally {
+    holdScan = null;
+  }
+}
 
 export async function readNftHolds(onBatch?: (rows: NftHoldRow[]) => void): Promise<NftHoldRow[]> {
   const total = Number(
@@ -2605,7 +2719,8 @@ export async function readNftHolds(onBatch?: (rows: NftHoldRow[]) => void): Prom
     onBatch?.(rows.slice());
   }
   if (!rows.length) throw new Error("Could not read NFT holds.");
-  return rows.map((row) => ({ ...row, name: row.name || "NFT" }));
+  await fillHoldCreated(rows.map((row) => row.id));
+  return rows.map((row) => ({ ...row, name: row.name || "NFT", createdAt: holdCreated.get(row.id) ?? row.createdAt ?? null, createdTx: holdTx.get(row.id) ?? row.createdTx ?? null }));
 }
 
 export async function claimNftHold(account: Address, id: number, onStatus: (message: string) => void): Promise<void> {
