@@ -3390,7 +3390,6 @@ function Home() {
               {shell.name} #{shell.tokenId.toString()}
             </p>
             {noteText ? <p className="shell-note">{noteText}</p> : null}
-            {shared ? <p className="community-mark">Public</p> : null}
             <p className="addr mt-1 text-sm text-muted">From {shortAddr(shell.sender)}</p>
             <p className="addr mt-1 text-sm text-muted">
               to {shortAddr(shell.recipient)}
@@ -3399,6 +3398,21 @@ function Home() {
             <p className={shell.claimed ? "unlocked-line" : "unlocks-line"}>
               {shell.claimed ? "Unlocked" : "Unlocks"} - {formatWhen(shell.unlockTime)}
             </p>
+            {shared ? (
+              <p className="community-mark">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3.2 8.4 6.3 11.5 12.8 4.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                Community
+              </p>
+            ) : null}
           </div>
           {nftPic(shell.collection, shell.tokenId.toString(), "nft-shell-thumb")}
         </div>
@@ -3504,7 +3518,6 @@ function Home() {
             <p className="uncrackable text-sm">Escrow</p>
             <p className="note shell-title text-lg font-medium">{title}</p>
             {noteText ? <p className="shell-note">{noteText}</p> : null}
-            {deal.note.startsWith(SHARE_MARK) ? <p className="community-mark">Public</p> : null}
             <p className="mt-1 text-base text-fg tabular-nums">
               {formatAmount(deal.amount, deal.decimals)} {deal.symbol}
             </p>
@@ -3514,6 +3527,21 @@ function Home() {
               {deal.cancelled && isBuyer ? <span className="deal-cancelled-note"> - You cancelled</span> : null}
               {deal.cancelled && (isHolder || soldByMe) && !isBuyer ? <span className="deal-cancelled-note"> - Buyer cancelled</span> : null}
             </p>
+            {deal.note.startsWith(SHARE_MARK) ? (
+              <p className="community-mark">
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path
+                    d="M3.2 8.4 6.3 11.5 12.8 4.5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                Community
+              </p>
+            ) : null}
           </div>
           {nftPic(deal.collection, deal.sealId.toString(), "nft-shell-thumb")}
         </div>
