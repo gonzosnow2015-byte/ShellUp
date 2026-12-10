@@ -654,8 +654,6 @@ function Home() {
   const [bagReady, setBagReady] = useState(false);
   const [boardSortOpen, setBoardSortOpen] = useState(false);
   const [communitySortOpen, setCommunitySortOpen] = useState(false);
-  const [boardView, setBoardView] = useState<"list" | "grid">("list");
-  const [communityView, setCommunityView] = useState<"list" | "grid">("list");
   const [formMode, setFormMode] = useState<"hold" | "vest" | "drip" | "inherit" | "nft">("hold");
   const [inheritTrigger, setInheritTrigger] = useState<"date" | "quiet">("date");
   const [inheritQuiet, setInheritQuiet] = useState<"1" | "2" | "3">("1");
@@ -5039,28 +5037,6 @@ function Home() {
                       </div>
                     ) : null}
                   </div>
-                  <div className="kind-pick view-pick">
-                    <span className="pick-label">view</span>
-                    <button
-                      type="button"
-                      className="kind-arrow"
-                      aria-label={boardView === "list" ? "Grid" : "Stack"}
-                      onClick={() => setBoardView(boardView === "list" ? "grid" : "list")}
-                    >
-                      {boardView === "list" ? (
-                        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                          <rect x="2" y="2" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                          <rect x="9" y="2" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                          <rect x="2" y="9" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                          <rect x="9" y="9" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                        </svg>
-                      ) : (
-                        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                          <path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                        </svg>
-                      )}
-                    </button>
-                  </div>
                   <div className="kind-pick">
                     <span className="pick-label">type</span>
                     <button
@@ -5126,7 +5102,7 @@ function Home() {
                 <p className="mt-4 text-muted">No Shells yet.</p>
               ) : null}
               {boardNft.length > 0 || boardEscrow.length > 0 || boardCards.length > 0 ? (
-                <div className={boardView === "grid" ? "board-scroll board-grid" : "board-scroll"}>
+                <div className="board-scroll">
                   {boardCards.map((item) =>
                     item.card === "nft"
                       ? nftHoldCard(item.nft)
@@ -5216,28 +5192,6 @@ function Home() {
                       </div>
                     ) : null}
                   </div>
-                  <div className="kind-pick view-pick">
-                    <span className="pick-label">view</span>
-                    <button
-                      type="button"
-                      className="kind-arrow"
-                      aria-label={communityView === "list" ? "Grid" : "Stack"}
-                      onClick={() => setCommunityView(communityView === "list" ? "grid" : "list")}
-                    >
-                      {communityView === "list" ? (
-                        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                          <rect x="2" y="2" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                          <rect x="9" y="2" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                          <rect x="2" y="9" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                          <rect x="9" y="9" width="5" height="5" rx="0.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                        </svg>
-                      ) : (
-                        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                          <path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-                        </svg>
-                      )}
-                    </button>
-                  </div>
                   <div className="kind-pick">
                     <span className="pick-label">type</span>
                     <button
@@ -5303,7 +5257,7 @@ function Home() {
                 <p className="mt-4 text-muted">No Shells yet.</p>
               ) : null}
               {communityCards.length > 0 ? (
-                <div className={communityView === "grid" ? "board-scroll board-grid" : "board-scroll"}>
+                <div className="board-scroll">
                   {communityCards.map((item) =>
                     item.card === "nft" ? nftHoldCard(item.nft) : item.card === "deal" ? nftDealCard(item.deal) : shellCard(item.shell),
                   )}

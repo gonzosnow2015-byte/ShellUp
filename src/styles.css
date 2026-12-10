@@ -274,16 +274,15 @@
     width: 100%;
     max-width: 100%;
     flex: 1 1 auto;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: flex-start;
-    row-gap: 0.35rem;
   }
 
   .community-head .tab-end {
-    flex: 1 0 100%;
-    margin-left: 0;
-    margin-top: 1rem;
-    justify-content: flex-start;
+    flex: none;
+    margin-left: auto;
+    margin-top: 0;
+    justify-content: flex-end;
   }
 
   .community-head .tab-end .kind-list {
