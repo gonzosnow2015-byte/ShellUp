@@ -1729,6 +1729,21 @@ function Home() {
     setBoard(rows.length ? "ready" : "empty");
   }
 
+  function showFreshCard() {
+    setBoardTab("active");
+    setBoardSort("new");
+    setBoardKind("all");
+    setEscrowKind("all");
+    setBoardSortOpen(false);
+    setBoardKindOpen(false);
+    setCommunityTab("active");
+    setCommunitySort("new");
+    setCommunityKind("all");
+    setCommunityEscrowKind("all");
+    setCommunitySortOpen(false);
+    setCommunityKindOpen(false);
+  }
+
   async function onShellUp() {
     setStatus("");
     setBusy(true);
@@ -1793,6 +1808,7 @@ function Home() {
       titleTouched.current = false;
       setStatus("");
       await refreshShells(shellsAddress);
+      showFreshCard();
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -1861,6 +1877,7 @@ function Home() {
       setVestNote("");
       setStatus("");
       await refreshShells(shellsAddress);
+      showFreshCard();
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -1941,11 +1958,13 @@ function Home() {
       setVestNote("");
       setStatus("");
       await refreshShells(shellsAddress);
+      showFreshCard();
     } catch (err) {
       if (done.length) {
         setSplitRows((rows) => rows.map((row, index) => (done.includes(index) ? { address: "", amount: "", date: "" } : row)));
         const shellsAddress = asAddress(SHELLS_ADDRESS);
         if (shellsAddress) await refreshShells(shellsAddress);
+        showFreshCard();
       }
       setStatus(explain(err));
     } finally {
@@ -2055,6 +2074,7 @@ function Home() {
       setInheritAmount("");
       setInheritNote("");
       setStatus("");
+      showFreshCard();
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -2139,6 +2159,7 @@ function Home() {
       setDripNote("");
       setDripTitle("");
       setStatus("");
+      showFreshCard();
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -2203,6 +2224,7 @@ function Home() {
       setSteadyNote("");
       setSteadyTitle("");
       setStatus("");
+      showFreshCard();
     } catch (err) {
       setStatus(explain(err));
     } finally {
@@ -2390,6 +2412,7 @@ function Home() {
       setNftLockFault("");
       setStatus("");
       await refreshNftDeals(block);
+      showFreshCard();
     } catch (err) {
       setStatus("");
       setNftLockFault(nftReason(err).trim() || "The call reverted.");
@@ -2456,6 +2479,7 @@ function Home() {
             : holdRows,
         );
       });
+      showFreshCard();
     } catch (err) {
       setStatus("");
       setNftLockFault(nftReason(err).trim() || "The call reverted.");
