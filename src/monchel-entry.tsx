@@ -2,12 +2,47 @@ import { useEffect, useRef, useState } from "react";
 
 const SECOND_CLICK = 0.83;
 
+function makeLamp() {
+  const audio = new Audio("/lamp-click.wav");
+  audio.preload = "auto";
+  audio.volume = 1;
+  let live = false;
+  const arm = () => {
+    if (live) return;
+    audio.muted = true;
+    void audio.play().then(() => {
+      if (live) return;
+      audio.pause();
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // Metadata not ready yet.
+      }
+      audio.muted = false;
+    }).catch(() => {
+      audio.muted = false;
+    });
+  };
+  if (audio.readyState >= 2) arm();
+  else audio.addEventListener("canplay", arm, { once: true });
+  return () => {
+    live = true;
+    audio.muted = false;
+    audio.volume = 1;
+    try {
+      audio.currentTime = 0;
+    } catch {
+      // Starts from the beginning anyway.
+    }
+    void audio.play().catch(() => {});
+  };
+}
+
 export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const wordRef = useRef<HTMLSpanElement>(null);
   const darkRef = useRef<HTMLImageElement>(null);
-  const lampRef = useRef<HTMLAudioElement>(null);
   const monadRef = useRef<HTMLDivElement>(null);
   const phase = useRef<"hold" | "play" | "still" | "out">("hold");
   const [cover, setCover] = useState(true);
@@ -25,6 +60,7 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
   useEffect(() => {
     const video = videoRef.current;
     const word = wordRef.current;
+    const playLamp = makeLamp();
     let started = false;
     let gleamOn = false;
     let lightsOn = false;
@@ -75,11 +111,7 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
               video.pause();
               if (!lightsOn) {
                 lightsOn = true;
-                const lamp = lampRef.current;
-                if (lamp) {
-                  lamp.currentTime = 0;
-                  void lamp.play().catch(() => {});
-                }
+                playLamp();
                 lightTimer = window.setTimeout(() => {
                   darkRef.current?.classList.add("is-on");
                 }, SECOND_CLICK * 1000);
@@ -119,7 +151,6 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
         />
         {cover ? <img className="monchel-intro-poster" src="/monchel-intro-poster-v2.png" alt="" /> : null}
         <img ref={darkRef} className="monchel-shell-dark" src="/monchel-shell-dark.png" alt="" />
-        <audio ref={lampRef} src="/lamp-click.wav" preload="auto" />
       </div>
       <div className="monchel-intro-monad monad-chip" ref={monadRef} aria-hidden="true">
         <span className="monad-powered">Powered by</span>
