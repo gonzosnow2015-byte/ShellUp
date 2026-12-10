@@ -209,12 +209,12 @@ async function paintSharePlate(
   const titles = wrapCanvasLines(ctx, title || "Shell", max).slice(0, 3);
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   const unlocks = wrapCanvasLines(ctx, `${claimed ? "Unlocked" : "Unlocks"} ${when}`, max).slice(0, 2);
-  let y = 114;
+  let y = 78;
   ctx.fillStyle = "#F4F0EA";
   ctx.font = '600 68px "Outfit", ui-sans-serif, system-ui, sans-serif';
   for (const line of titles) {
     ctx.fillText(line, x, y);
-    y += 84;
+    y += 78;
   }
   const fillGold = (line: string, at: number) => {
     ctx.save();
@@ -227,10 +227,10 @@ async function paintSharePlate(
     ctx.fillText(line, x, at);
   };
   ctx.font = '600 40px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-  fillGold(kind, 52);
+  fillGold(kind, 28);
   const dateStep = 50;
-  const dateBlock = unlocks.length * dateStep + 14 + 32;
-  const footerMin = dateBlock + 76 + 26 + 44 + 96;
+  const dateH = unlocks.length * dateStep;
+  const footerMin = dateH + 12 + 32 + 36 + 76 + 28 + 26 + 48;
   if (photo) {
     y += 8;
     const amountSize = fitAmount(62);
@@ -282,24 +282,25 @@ async function paintSharePlate(
     fillGold("has been shelled up", y);
     y += 58;
   }
-  const spare = PLATE_H - 44 - y - dateBlock - 76 - 26;
-  const gap = Math.max(32, Math.min(120, Math.round(spare / 3)));
-  y += gap;
+  const spare = Math.max(0, PLATE_H - 48 - y - footerMin + 48);
+  const above = Math.min(36, Math.round(spare * 0.28));
+  const extra = Math.round((spare - above) / 2);
+  y += above;
   ctx.fillStyle = "#9B93B0";
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   for (const line of unlocks) {
     ctx.fillText(line, x, y);
     y += dateStep;
   }
-  y += 6;
+  y += 12;
   ctx.fillStyle = "#847C96";
   ctx.font = '400 32px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillText(`#${id}`, x, y);
-  y += 32 + gap;
+  y += 32 + 36 + extra;
   ctx.fillStyle = "#888693";
   ctx.font = '400 76px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillText("shellup.io", 57, y);
-  y += 76 + gap;
+  y += 76 + 28 + extra;
   ctx.fillStyle = "#6A589E";
   ctx.font = '400 26px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillText("by Monchel & Frens", 57, y);
@@ -309,7 +310,7 @@ async function paintSharePlate(
   ctx.textBaseline = "top";
   ctx.fillStyle = "#A39BB8";
   ctx.font = '500 28px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText("Powered by", edge, 52);
+  ctx.fillText("Powered by", edge, 28);
   ctx.font = '600 36px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillStyle = "#E7E1F4";
   const label = "MONAD";
@@ -319,12 +320,12 @@ async function paintSharePlate(
   const wordW = letterW.reduce((sum, w) => sum + w, 0) + track * (letters.length - 1);
   const markH = 30;
   const markW = monad ? (monad.width / monad.height) * markH : 0;
-  const gap = monad ? 12 : 0;
-  const rowTop = 88;
-  const rowLeft = edge - wordW - gap - markW;
+  const logoGap = monad ? 12 : 0;
+  const rowTop = 64;
+  const rowLeft = edge - wordW - logoGap - markW;
   if (monad) ctx.drawImage(monad, rowLeft, rowTop + 4, markW, markH);
   ctx.textAlign = "left";
-  let cursor = rowLeft + markW + gap;
+  let cursor = rowLeft + markW + logoGap;
   letters.forEach((ch, i) => {
     ctx.fillText(ch, cursor, rowTop);
     cursor += letterW[i] + track;
