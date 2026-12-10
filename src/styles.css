@@ -1531,10 +1531,6 @@ textarea.control {
   pointer-events: none;
 }
 
-.monchel-shell-dark.is-off {
-  z-index: 3;
-}
-
 .monchel-shell-dark.is-on {
   opacity: 1;
 }

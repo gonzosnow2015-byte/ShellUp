@@ -43,7 +43,6 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
   const videoRef = useRef<HTMLVideoElement>(null);
   const wordRef = useRef<HTMLSpanElement>(null);
   const darkRef = useRef<HTMLImageElement>(null);
-  const litRef = useRef<HTMLImageElement>(null);
   const monadRef = useRef<HTMLDivElement>(null);
   const phase = useRef<"hold" | "play" | "still" | "out">("hold");
   const [cover, setCover] = useState(true);
@@ -103,47 +102,26 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
         } catch {
           // Stay on the first frame.
         }
-        video.volume = 1;
-        const watch = () => {
-          if (phase.current === "out") return;
-          if (video.currentTime >= 2.4 || video.ended) gleam();
-          if ((video.currentTime >= 2.9 || video.ended) && !lightsOn) {
-            lightsOn = true;
-            litRef.current?.classList.add("is-on");
-            if (video.muted) playLamp();
-            lightTimer = window.setTimeout(() => {
-              darkRef.current?.classList.add("is-on");
-            }, SECOND_CLICK * 1000);
-            window.setTimeout(() => {
-              if (phase.current !== "out") video.pause();
-            }, 1600);
-            return;
-          }
-          requestAnimationFrame(watch);
-        };
-        let going = false;
-        const run = () => {
-          if (going || phase.current === "out") return;
-          going = true;
+        void video.play().then(() => {
           setCover(false);
+          const watch = () => {
+            if (phase.current !== "play") return;
+            if (video.currentTime >= 2.4 || video.ended) gleam();
+            if (video.currentTime >= 2.9 || video.ended) {
+              video.pause();
+              if (!lightsOn) {
+                lightsOn = true;
+                playLamp();
+                lightTimer = window.setTimeout(() => {
+                  darkRef.current?.classList.add("is-on");
+                }, SECOND_CLICK * 1000);
+              }
+              return;
+            }
+            requestAnimationFrame(watch);
+          };
           requestAnimationFrame(watch);
-        };
-        const muted = () => {
-          video.muted = true;
-          void video.play().then(run).catch(() => finish());
-        };
-        video.muted = false;
-        const kick = video.play();
-        const stall = window.setTimeout(() => {
-          if (!going) muted();
-        }, 400);
-        void kick.then(() => {
-          window.clearTimeout(stall);
-          run();
-        }).catch(() => {
-          window.clearTimeout(stall);
-          muted();
-        });
+        }).catch(() => finish());
       };
       if (video.readyState >= 2) start();
       else video.addEventListener("canplay", start, { once: true });
@@ -165,14 +143,14 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
         <video
           ref={videoRef}
           className="monchel-intro-video"
-          src="/monchel-intro-lamp.mp4"
+          src="/monchel-intro.mp4"
+          muted
           playsInline
           preload="auto"
           onError={finish}
         />
         {cover ? <img className="monchel-intro-poster" src="/monchel-intro-poster-v2.png" alt="" /> : null}
-        <img ref={litRef} className="monchel-shell-dark" src="/monchel-shell-lit.png" alt="" />
-        <img ref={darkRef} className="monchel-shell-dark is-off" src="/monchel-shell-dark.png" alt="" />
+        <img ref={darkRef} className="monchel-shell-dark" src="/monchel-shell-dark.png" alt="" />
       </div>
       <div className="monchel-intro-monad monad-chip" ref={monadRef} aria-hidden="true">
         <span className="monad-powered">Powered by</span>
