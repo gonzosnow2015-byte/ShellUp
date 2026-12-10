@@ -1018,6 +1018,10 @@ textarea.control {
   color: var(--color-muted);
 }
 
+.nft-card .shell-id {
+  right: 8.7rem;
+}
+
 .shell-id-num,
 .tx-dot {
   position: relative;

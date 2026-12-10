@@ -43,6 +43,8 @@ import {
   quietClaim,
   QUIET,
   QUIET_INTERVAL,
+  NFT_HOLD,
+  NFT_ESCROW,
   readQuietBoxes,
   readDripBoxes,
   readShells,
@@ -3361,8 +3363,24 @@ function Home() {
     const telegramText = [title, noteText, lockLine].filter((line) => line.trim()).join("\n");
     const picture = nftPics[`${shell.collection.toLowerCase()}:${shell.tokenId.toString()}`] ?? "";
     return (
-      <article className="shell" key={`hold-${shell.id}`}>
+      <article className="shell nft-card" key={`hold-${shell.id}`}>
         {shell.claimed ? <p className="claimed-stamp">CLAIMED</p> : null}
+        <p className="shell-id">
+          <a
+            className="tx-dot"
+            href={`https://monadvision.com/address/${NFT_HOLD}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Check tx"
+          >
+            <span className="id-tip">Check tx</span>
+          </a>
+          <span className="shell-id-num" onClick={() => showIdNote(`nft-${shell.id}`)}>
+            #{shell.id}
+            <span className="id-tip">This ID is important if you want to claim on Monadscan</span>
+            {idNote === `nft-${shell.id}` ? <span className="id-note">Use this number for claiming on Monadscan.</span> : null}
+          </span>
+        </p>
         <div className="nft-shell-row">
           <div className="nft-shell-copy">
             <p className="uncrackable text-sm">
@@ -3461,10 +3479,26 @@ function Home() {
     const key = `${deal.collection.toLowerCase()}:${deal.sealId.toString()}`;
     const title = nftNames[key] || `#${deal.sealId.toString()}`;
     return (
-      <article className="shell" key={`deal-${deal.id}`}>
+      <article className="shell nft-card" key={`deal-${deal.id}`}>
         {deal.cancelled ? <p className="claimed-stamp">CANCELLED</p> : null}
         {deal.collected && isBuyer ? <p className="claimed-stamp">CLAIMED</p> : null}
         {deal.sold && !isBuyer && !deal.cancelled ? <p className="claimed-stamp">SOLD</p> : null}
+        <p className="shell-id">
+          <a
+            className="tx-dot"
+            href={`https://monadvision.com/address/${deal.home || NFT_ESCROW}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Check tx"
+          >
+            <span className="id-tip">Check tx</span>
+          </a>
+          <span className="shell-id-num" onClick={() => showIdNote(`deal-${deal.id}`)}>
+            #{deal.chainId}
+            <span className="id-tip">This ID is important if you want to claim on Monadscan</span>
+            {idNote === `deal-${deal.id}` ? <span className="id-note">Use this number for claiming on Monadscan.</span> : null}
+          </span>
+        </p>
         <div className="nft-shell-row nft-offer-row">
           <div className="nft-shell-copy">
             <p className="uncrackable text-sm">Escrow</p>
