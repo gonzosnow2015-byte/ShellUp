@@ -3263,10 +3263,10 @@ function Home() {
         </div>
         {!box.settled && isSender && now < openAt * 1000 ? (
           <div className="quiet-actions">
-            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void onQuiet(box.id, "checkIn")}>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void onQuiet(box.id, "checkIn")}>
               Check in
             </button>
-            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void onQuiet(box.id, "cancel")}>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void onQuiet(box.id, "cancel")}>
               Cancel
             </button>
           </div>
