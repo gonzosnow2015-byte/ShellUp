@@ -189,18 +189,31 @@
 }
 
 @media (min-width: 768px) {
+  .page {
+    padding-top: 5rem;
+  }
+
   .page > header {
-    width: calc(100vw - 2.75rem);
-    margin-left: calc(50% - 50vw + 1.35rem);
+    position: fixed;
+    top: 1.25rem;
+    left: 1.25rem;
+    right: 1.25rem;
+    z-index: 5;
+    width: auto;
+    margin: 0;
     padding: 0;
-    box-sizing: border-box;
+    pointer-events: none;
   }
 
   .head-row {
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-start;
     gap: 1.5rem;
     flex-wrap: nowrap;
+  }
+
+  .head-row > * {
+    pointer-events: auto;
   }
 
   .head-row .monad-chip {
