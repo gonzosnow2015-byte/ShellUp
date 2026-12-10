@@ -1018,8 +1018,12 @@ textarea.control {
   color: var(--color-muted);
 }
 
-.nft-card .shell-id {
-  right: 8.7rem;
+.nft-card .nft-shell-row {
+  align-items: flex-start;
+}
+
+.nft-card .nft-shell-thumb {
+  margin-top: 1.15rem;
 }
 
 .shell-id-num,
