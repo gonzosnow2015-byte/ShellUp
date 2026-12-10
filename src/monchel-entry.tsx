@@ -41,11 +41,7 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
         return;
       }
       word.classList.add("is-gleam");
-      const onEnd = (event: AnimationEvent) => {
-        if (event.animationName !== "word-sweep") return;
-        showSub();
-      };
-      word.addEventListener("animationend", onEnd);
+      window.setTimeout(showSub, 1100);
       gleamTimer = window.setTimeout(showSub, 5400);
     };
     const begin = () => {
