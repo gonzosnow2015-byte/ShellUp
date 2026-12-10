@@ -529,11 +529,12 @@ function madeAt(row: { createdAt?: number | null }): number | null {
 
 function byShellAge(dir: "new" | "old") {
   const newest = dir === "new";
-  // Real create time only. A missing time stays below a card that has one.
-  return (a: { at: number | null; key: string }, b: { at: number | null; key: string }) => {
+  // Real create time first. If a card has no time yet, its id is the creation order.
+  return (a: { at: number | null; id: number; key: string }, b: { at: number | null; id: number; key: string }) => {
     if (a.at != null && b.at != null && a.at !== b.at) return newest ? b.at - a.at : a.at - b.at;
     if (a.at == null && b.at != null) return 1;
     if (a.at != null && b.at == null) return -1;
+    if (a.id !== b.id) return newest ? b.id - a.id : a.id - b.id;
     return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   };
 }
