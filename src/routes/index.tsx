@@ -230,7 +230,7 @@ async function paintSharePlate(
   fillGold(kind, 72);
   const dateStep = 50;
   const dateH = unlocks.length * dateStep;
-  const footerMin = dateH + 12 + 32 + 36 + 76 + 28 + 26 + 48;
+  const footerMin = dateH + 12 + 32 + 36 + 76 + 28 + 26 + 48 + 28;
   if (photo) {
     y += 8;
     const amountSize = fitAmount(62);
@@ -271,7 +271,7 @@ async function paintSharePlate(
     y += amountStep - 6;
     ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
     fillGold("has been shelled up", y);
-    y += 58;
+    y += 86;
   } else {
     y += 12;
     const amountSize = fitAmount(88);
@@ -280,7 +280,7 @@ async function paintSharePlate(
     y += Math.round(amountSize * 1.05);
     ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
     fillGold("has been shelled up", y);
-    y += 58;
+    y += 86;
   }
   const spare = Math.max(0, PLATE_H - 48 - y - footerMin + 48);
   const above = Math.min(36, Math.round(spare * 0.28));
