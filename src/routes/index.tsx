@@ -139,6 +139,21 @@ function loadPlate(): Promise<HTMLImageElement | null> {
   });
 }
 
+function shortenShareAmount(amount: string): string {
+  const trimmed = amount.trim();
+  const match = trimmed.match(/^(\d+)(?:\.\d+)?(\s+.*)?$/);
+  if (!match || match[1].length < 6) return trimmed;
+  const n = BigInt(match[1]);
+  if (n < 100_000n) return trimmed;
+  const unit = n >= 1_000_000n ? 100_000n : 100n;
+  const mark = n >= 1_000_000n ? "m" : "k";
+  const tenths = n / unit;
+  const body = tenths / 10n;
+  const dec = tenths % 10n;
+  const short = dec === 0n ? `${body}${mark}` : `${body}.${dec}${mark}`;
+  return `${short}${match[2] ?? ""}`;
+}
+
 async function paintSharePlate(
   kind: string,
   title: string,
@@ -178,7 +193,7 @@ async function paintSharePlate(
   }
   const x = 72;
   const max = 660;
-  const amountText = amount.trim() || "0";
+  const amountText = shortenShareAmount(amount.trim() || "0");
   const fitAmount = (start: number) => {
     let size = start;
     ctx.font = `600 ${size}px "Outfit", ui-sans-serif, system-ui, sans-serif`;

@@ -236,25 +236,11 @@ export function clampNote(value: string, max = NOTE_MAX): string {
   return out;
 }
 
-function compactAmount(whole: string): string | null {
-  if (whole.length < 6) return null;
-  const n = BigInt(whole);
-  if (n < 100_000n) return null;
-  const unit = n >= 1_000_000n ? 100_000n : 100n;
-  const mark = n >= 1_000_000n ? "m" : "k";
-  const tenths = n / unit;
-  const body = tenths / 10n;
-  const dec = tenths % 10n;
-  return dec === 0n ? `${body}${mark}` : `${body}.${dec}${mark}`;
-}
-
 export function formatAmount(value: bigint, decimals: number): string {
   if (value === 0n) return "0";
   const raw = formatUnits(value, decimals);
-  const [whole, frac = ""] = raw.split(".");
-  const compact = compactAmount(whole);
-  if (compact) return compact;
   if (!raw.includes(".")) return raw;
+  const [whole, frac] = raw.split(".");
   const cut = frac.slice(0, 8).replace(/0+$/, "");
   if (cut) return `${whole}.${cut}`;
   return `<0.${"0".repeat(7)}1`;
