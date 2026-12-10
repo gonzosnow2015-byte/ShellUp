@@ -234,18 +234,19 @@
 }
 
 .brand-lockup {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
+  position: relative;
   width: fit-content;
   margin: 0.15rem auto 0.85rem;
 }
 
 .monchel {
+  position: absolute;
+  right: calc(100% + 0.45rem);
+  top: 50%;
+  transform: translateY(-50%);
   height: 4rem;
   width: auto;
-  max-width: 100%;
+  max-width: none;
   object-fit: contain;
   display: block;
   filter: drop-shadow(0 0 14px rgba(236, 186, 70, 0.75));
