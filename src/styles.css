@@ -197,15 +197,14 @@
   }
 
   .head-row {
-    justify-content: flex-end;
+    justify-content: space-between;
     align-items: center;
-    gap: 2.75rem;
+    gap: 1.5rem;
     flex-wrap: nowrap;
   }
 
   .head-row .monad-chip {
-    order: 2;
-    align-items: flex-end;
+    align-items: flex-start;
   }
 
   .head-row .monad-mark {
