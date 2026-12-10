@@ -229,28 +229,29 @@
   }
 }
 
+.brand-block {
+  width: 100%;
+}
+
 .brand-lockup {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  column-gap: 0.45rem;
-  margin: 0.15rem 0 0.85rem;
+  justify-content: center;
+  gap: 0.45rem;
+  width: fit-content;
+  margin: 0.15rem auto 0.85rem;
 }
 
 .monchel {
-  grid-column: 1;
-  justify-self: end;
   height: 4rem;
   width: auto;
   max-width: 100%;
   object-fit: contain;
-  object-position: right center;
   display: block;
   filter: drop-shadow(0 0 14px rgba(236, 186, 70, 0.75));
 }
 
 .brand-title {
-  grid-column: 2;
   margin: 0;
   text-align: center;
   font-family: var(--font-anta);
@@ -1372,7 +1373,7 @@ textarea.control {
 @media (min-width: 768px) {
   .page {
     max-width: 76rem;
-    padding: 2rem 1.5rem 4rem;
+    padding: 5rem 1.5rem 4rem;
   }
 
   .lead {

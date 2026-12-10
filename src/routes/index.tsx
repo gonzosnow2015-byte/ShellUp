@@ -3668,13 +3668,15 @@ function Home() {
         </div>
       </header>
 
-      <div className={account ? "columns columns-split" : "columns"}>
-        <div className="lead">
+      <div className="brand-block">
         <div className="brand-lockup">
           <img className="monchel" src="/monchel.png" alt="" />
           <h1 className="brand-title">ShellUp</h1>
         </div>
         <p className="slogan mt-3 max-w-xl text-lg">Slowly…..then all at once</p>
+      </div>
+      <div className={account ? "columns columns-split" : "columns"}>
+        <div className="lead">
         <section className="panel" aria-labelledby="shell-up-title">
           <div className="file-tabs form-tabs" role="group" aria-label="Form">
             <button type="button" aria-pressed={formMode === "hold"} onClick={() => setFormMode("hold")}>
