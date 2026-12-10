@@ -74,13 +74,13 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
           onError={finish}
         />
         {cover ? <img className="monchel-intro-poster" src="/monchel-intro-poster-v2.png" alt="" /> : null}
-        <div className="monchel-intro-monad monad-chip" ref={monadRef} aria-hidden="true">
-          <span className="monad-powered">Powered by</span>
-          <span className="monad-mark font-medium tracking-wide uppercase">
-            <img src="/monad-logomark.png" alt="" />
-            Monad
-          </span>
-        </div>
+      </div>
+      <div className="monchel-intro-monad monad-chip" ref={monadRef} aria-hidden="true">
+        <span className="monad-powered">Powered by</span>
+        <span className="monad-mark font-medium tracking-wide uppercase">
+          <img src="/monad-logomark.png" alt="" />
+          Monad
+        </span>
       </div>
       </div>
     </div>

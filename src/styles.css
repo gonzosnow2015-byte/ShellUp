@@ -1400,6 +1400,7 @@ textarea.control {
 }
 
 .monchel-intro-lockup {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1410,15 +1411,14 @@ textarea.control {
 }
 
 @media (min-width: 768px) {
-  .monchel-intro-lockup {
-    gap: clamp(18px, 2.4vw, 48px);
-  }
-
   .monchel-wordmark {
     display: block;
     height: clamp(72px, 9vw, 112px);
     width: auto;
     flex: none;
+    margin-right: clamp(-108px, -9vw, -64px);
+    position: relative;
+    z-index: 3;
   }
 }
 
@@ -1452,14 +1452,20 @@ textarea.control {
 .monchel-intro-monad {
   position: absolute;
   left: 50%;
-  top: calc(100% + 14px);
+  top: calc(100% + 16px);
   z-index: 2;
-  width: 96%;
-  transform: translateX(-50%);
+  display: inline-flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: max-content;
+  transform: translateX(-50%);
   opacity: 0;
   pointer-events: none;
   transition: opacity 3s ease;
+  white-space: nowrap;
 }
 
 .monchel-intro-monad.is-in {
@@ -1467,12 +1473,14 @@ textarea.control {
 }
 
 .monchel-intro-monad .monad-powered {
-  width: 100%;
+  width: auto;
   text-align: center;
   font-size: 0.82rem;
+  white-space: nowrap;
 }
 
 .monchel-intro-monad .monad-mark {
   justify-content: center;
   font-size: clamp(1.05rem, 2.8vw, 1.35rem);
+  white-space: nowrap;
 }
