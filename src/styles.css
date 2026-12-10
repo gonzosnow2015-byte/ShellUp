@@ -1416,7 +1416,7 @@ textarea.control {
     height: clamp(72px, 9vw, 112px);
     width: auto;
     flex: none;
-    margin-right: clamp(-108px, -9vw, -64px);
+    margin-right: clamp(-42px, -2.4vw, -24px);
     position: relative;
     z-index: 3;
   }
