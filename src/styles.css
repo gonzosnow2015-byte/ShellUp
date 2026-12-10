@@ -190,9 +190,9 @@
 
 @media (min-width: 768px) {
   .page > header {
-    width: 100vw;
-    margin-left: calc(50% - 50vw);
-    padding: 0 1.15rem;
+    width: calc(100vw - 2.75rem);
+    margin-left: calc(50% - 50vw + 1.35rem);
+    padding: 0;
     box-sizing: border-box;
   }
 
