@@ -1034,6 +1034,7 @@ textarea.control {
   height: 0.38rem;
   flex: none;
   border-radius: 50%;
+  color: var(--color-primary);
   background: currentColor;
   cursor: pointer;
 }
