@@ -276,6 +276,19 @@
     flex: 1 1 auto;
     flex-wrap: wrap;
     justify-content: flex-start;
+    row-gap: 0.35rem;
+  }
+
+  .community-head .tab-end {
+    flex: 1 0 100%;
+    margin-left: 0;
+    margin-top: 1rem;
+    justify-content: flex-start;
+  }
+
+  .community-head .tab-end .kind-list {
+    left: 0;
+    right: auto;
   }
 
   .community-head .file-tabs button {
