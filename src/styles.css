@@ -1411,12 +1411,68 @@ textarea.control {
 
 .monchel-wordmark {
   display: block;
-  height: clamp(44px, 12vw, 56px);
-  width: auto;
-  flex: none;
-  margin-right: -16px;
   position: relative;
   z-index: 3;
+  height: clamp(44px, 12vw, 56px);
+  flex: none;
+  margin-right: -16px;
+  filter:
+    drop-shadow(0 0 8px rgba(214, 196, 255, 0.55))
+    drop-shadow(0 0 18px rgba(168, 132, 255, 0.35));
+}
+
+.monchel-wordmark img {
+  display: block;
+  height: 100%;
+  width: auto;
+}
+
+.monchel-wordmark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    transparent 38%,
+    rgba(255, 248, 255, 0) 46%,
+    rgba(255, 248, 255, 0.9) 50%,
+    rgba(255, 248, 255, 0) 54%,
+    transparent 100%
+  );
+  background-repeat: no-repeat;
+  background-size: 220% 100%;
+  -webkit-mask-image: url("/shellup-wordmark.png");
+  mask-image: url("/shellup-wordmark.png");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  animation: word-sweep 5.2s ease-in-out 0.6s 1 both;
+}
+
+@keyframes word-sweep {
+  0% {
+    background-position: 130% 0;
+    opacity: 0;
+  }
+
+  14% {
+    opacity: 1;
+  }
+
+  100% {
+    background-position: -30% 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monchel-wordmark::after {
+    animation: none;
+    opacity: 0;
+  }
 }
 
 @media (min-width: 768px) {
