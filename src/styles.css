@@ -1520,6 +1520,21 @@ textarea.control {
   pointer-events: none;
 }
 
+.monchel-shell-dark {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.monchel-shell-dark.is-on {
+  opacity: 1;
+}
+
 .monchel-intro-monad {
   position: absolute;
   left: 50%;
