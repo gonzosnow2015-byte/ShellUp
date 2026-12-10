@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const wordRef = useRef<HTMLSpanElement>(null);
   const monadRef = useRef<HTMLDivElement>(null);
   const phase = useRef<"hold" | "play" | "still" | "out">("hold");
   const [cover, setCover] = useState(true);
@@ -19,14 +20,41 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
 
   useEffect(() => {
     const video = videoRef.current;
+    const word = wordRef.current;
     let started = false;
+    let gleamOn = false;
+    let subOn = false;
+    let gleamTimer = 0;
+    const showSub = () => {
+      if (subOn || phase.current === "out") return;
+      subOn = true;
+      phase.current = "still";
+      monadRef.current?.classList.add("is-in");
+      window.setTimeout(() => finish(), 3000);
+    };
+    const gleam = () => {
+      if (gleamOn) return;
+      gleamOn = true;
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduce || !word) {
+        showSub();
+        return;
+      }
+      word.classList.add("is-gleam");
+      const onEnd = (event: AnimationEvent) => {
+        if (event.animationName !== "word-sweep") return;
+        showSub();
+      };
+      word.addEventListener("animationend", onEnd);
+      gleamTimer = window.setTimeout(showSub, 5400);
+    };
     const begin = () => {
       if (started || phase.current !== "hold") return;
       started = true;
       phase.current = "play";
       if (!video) {
         setCover(false);
-        finish();
+        gleam();
         return;
       }
       const start = () => {
@@ -40,11 +68,9 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
           setCover(false);
           const watch = () => {
             if (phase.current !== "play") return;
-            if (video.currentTime >= 2.9) {
+            if (video.currentTime >= 2.4 || video.ended) gleam();
+            if (video.currentTime >= 2.9 || video.ended) {
               video.pause();
-              phase.current = "still";
-              monadRef.current?.classList.add("is-in");
-              window.setTimeout(() => finish(), 3000);
               return;
             }
             requestAnimationFrame(watch);
@@ -55,15 +81,14 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
       if (video.readyState >= 2) start();
       else video.addEventListener("canplay", start, { once: true });
     };
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = window.setTimeout(begin, reduce ? 2000 : 600);
-    return () => window.clearTimeout(timer);
+    begin();
+    return () => window.clearTimeout(gleamTimer);
   }, []);
 
   return (
     <div className="monchel-entry" ref={root} onClick={finish}>
       <div className="monchel-intro-lockup">
-        <span className="monchel-wordmark">
+        <span className="monchel-wordmark" ref={wordRef}>
           <img src="/shellup-wordmark.png" alt="" />
         </span>
         <div className="monchel-intro-stage">
@@ -74,9 +99,6 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
           muted
           playsInline
           preload="auto"
-          onEnded={() => {
-            if (phase.current === "play") finish();
-          }}
           onError={finish}
         />
         {cover ? <img className="monchel-intro-poster" src="/monchel-intro-poster-v2.png" alt="" /> : null}
