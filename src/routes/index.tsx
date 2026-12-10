@@ -209,7 +209,7 @@ async function paintSharePlate(
   const titles = wrapCanvasLines(ctx, title || "Shell", max).slice(0, 3);
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   const unlocks = wrapCanvasLines(ctx, `${claimed ? "Unlocked" : "Unlocks"} ${when}`, max).slice(0, 2);
-  let y = 78;
+  let y = 122;
   ctx.fillStyle = "#F4F0EA";
   ctx.font = '600 68px "Outfit", ui-sans-serif, system-ui, sans-serif';
   for (const line of titles) {
@@ -227,7 +227,7 @@ async function paintSharePlate(
     ctx.fillText(line, x, at);
   };
   ctx.font = '600 40px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-  fillGold(kind, 28);
+  fillGold(kind, 72);
   const dateStep = 50;
   const dateH = unlocks.length * dateStep;
   const footerMin = dateH + 12 + 32 + 36 + 76 + 28 + 26 + 48;
@@ -284,7 +284,7 @@ async function paintSharePlate(
   }
   const spare = Math.max(0, PLATE_H - 48 - y - footerMin + 48);
   const above = Math.min(36, Math.round(spare * 0.28));
-  const extra = Math.round((spare - above) / 2);
+  const extra = Math.min(56, Math.round((spare - above) / 2));
   y += above;
   ctx.fillStyle = "#9B93B0";
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
@@ -305,12 +305,12 @@ async function paintSharePlate(
   ctx.font = '400 26px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillText("by Monchel & Frens", 57, y);
   const monad = await loadCanvasImage("/monad-logomark.png");
-  const edge = PLATE_W - 56;
+  const edge = PLATE_W - 72;
   ctx.textAlign = "right";
   ctx.textBaseline = "top";
   ctx.fillStyle = "#A39BB8";
   ctx.font = '500 28px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText("Powered by", edge, 28);
+  ctx.fillText("Powered by", edge, 72);
   ctx.font = '600 36px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillStyle = "#E7E1F4";
   const label = "MONAD";
@@ -321,7 +321,7 @@ async function paintSharePlate(
   const markH = 30;
   const markW = monad ? (monad.width / monad.height) * markH : 0;
   const logoGap = monad ? 12 : 0;
-  const rowTop = 64;
+  const rowTop = 108;
   const rowLeft = edge - wordW - logoGap - markW;
   if (monad) ctx.drawImage(monad, rowLeft, rowTop + 4, markW, markH);
   ctx.textAlign = "left";
