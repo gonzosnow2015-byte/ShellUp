@@ -1779,7 +1779,8 @@ function Home() {
         const row = await readShell(shellsAddress, id);
         if (!row) continue;
         if (row.sender.toLowerCase() !== mine && row.recipient.toLowerCase() !== mine) continue;
-        found.push({ ...row, createdBlock: block, createdTx: txForBlock(block) });
+        const born = Math.floor(Date.now() / 1000);
+        found.push({ ...row, createdBlock: block, createdAt: row.createdAt ?? born, createdTx: txForBlock(block) });
       }
       if (!found.length) return;
       shellsGen.current += 1;
@@ -2135,12 +2136,15 @@ function Home() {
           note: stored,
           onStatus: setStatus,
         });
+        const born = Math.floor(Date.now() / 1000);
         const quietRows = await readQuietBoxes(undefined, { newest: 12 });
         setQuietBoxes((prev) => {
           const known = new Set(prev.map((row) => row.id));
           return lockById(
             prev,
-            quietRows.map((row) => (known.has(row.id) ? row : { ...row, createdBlock: block, createdTx: txForBlock(block) })),
+            quietRows.map((row) =>
+              known.has(row.id) ? row : { ...row, createdBlock: block, createdAt: row.createdAt ?? born, createdTx: txForBlock(block) },
+            ),
           );
         });
       }
@@ -2378,11 +2382,14 @@ function Home() {
         setBoardKind("all");
       } else if (kind === "cancel") {
         setQuietBoxes((prev) => prev.map((row) => (row.id === id ? { ...row, cancelled: true } : row)));
+        setBoardTab("all");
+        setBoardKind("inherit");
       }
       try {
         const rows = await readQuietBoxes();
         setQuietBoxes((prev) => {
           const merged = patchById(prev, rows, id);
+          if (kind === "cancel") return merged.map((row) => (row.id === id ? { ...row, cancelled: true } : row));
           if (kind !== "claim") return merged;
           return merged.map((row) => (row.id === id ? { ...row, settled: true, claimedAt: row.claimedAt ?? Math.floor(Date.now() / 1000) } : row));
         });
@@ -2790,6 +2797,7 @@ function Home() {
         const mine = box.sender.toLowerCase() === me || box.recipient.toLowerCase() === me;
         if (!mine) return false;
         if (boardTab === "escrow") return false;
+        if (box.cancelled) return boardTab === "all";
         if (boardTab === "active") return !box.settled;
         if (boardTab === "claimed") return box.settled;
         return true;
@@ -3232,7 +3240,8 @@ function Home() {
     const amountLabel = `${formatAmount(box.amount, box.decimals)} ${box.symbol}`;
     return (
       <article className="shell" key={`quiet-${box.id}`}>
-        {box.settled ? <p className="claimed-stamp">CLAIMED</p> : null}
+        {box.cancelled ? <p className="claimed-stamp">CANCELLED</p> : null}
+        {box.settled && !box.cancelled ? <p className="claimed-stamp">CLAIMED</p> : null}
         <div className="nft-shell-row">
         <div className="nft-shell-copy">
         <p className="uncrackable text-sm">Inheritance - If I go quiet</p>
@@ -3256,12 +3265,12 @@ function Home() {
         <p className="addr mt-1 text-sm text-muted">From {shortAddr(box.sender)}</p>
         <p className="addr mt-1 text-sm text-muted">to {shortAddr(box.recipient)}</p>
         <p className={box.settled ? "unlocked-line" : "unlocks-line"}>
-          {box.cancelled ? "Denied" : box.settled ? "Claimed" : "Claimable"} - {formatWhen(shownAt)}
+          {box.cancelled ? "Cancelled" : box.settled ? "Claimed" : "Claimable"} - {formatWhen(shownAt)}
         </p>
         </div>
         {tokenMark(box.token)}
         </div>
-        {!box.settled && isSender && now < openAt * 1000 ? (
+        {!box.settled && !box.cancelled && isSender && now < openAt * 1000 ? (
           <div className="quiet-actions">
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void onQuiet(box.id, "checkIn")}>
               Check in
