@@ -188,6 +188,35 @@
   display: block;
 }
 
+@media (min-width: 768px) {
+  .page > header {
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    padding: 0 1.15rem;
+    box-sizing: border-box;
+  }
+
+  .head-row {
+    justify-content: flex-end;
+    align-items: center;
+    gap: 2.75rem;
+    flex-wrap: nowrap;
+  }
+
+  .head-row .monad-chip {
+    order: 2;
+    align-items: flex-end;
+  }
+
+  .head-row .monad-mark {
+    font-size: 1.08rem;
+  }
+
+  .head-row .monad-powered {
+    font-size: 0.78rem;
+  }
+}
+
 .brand-lockup {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
