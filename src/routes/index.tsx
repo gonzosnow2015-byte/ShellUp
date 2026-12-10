@@ -140,6 +140,8 @@ async function paintSharePlate(
     await document.fonts.load('400 76px "DM Sans"');
     await document.fonts.load('400 26px "DM Sans"');
     await document.fonts.load('400 32px "DM Sans"');
+    await document.fonts.load('500 28px "DM Sans"');
+    await document.fonts.load('600 36px "DM Sans"');
   } catch {
     // Generic families in the font strings still draw.
   }
@@ -251,6 +253,32 @@ async function paintSharePlate(
   ctx.fillStyle = "#6A589E";
   ctx.font = '400 26px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillText("by Monchel & Frens", 57, 932);
+  const monad = await loadCanvasImage("/monad-logomark.png");
+  const edge = PLATE_W - 56;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "#A39BB8";
+  ctx.font = '500 28px "DM Sans", ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText("Powered by", edge, 52);
+  ctx.font = '600 36px "DM Sans", ui-sans-serif, system-ui, sans-serif';
+  ctx.fillStyle = "#E7E1F4";
+  const label = "MONAD";
+  const track = 3;
+  const letters = [...label];
+  const letterW = letters.map((ch) => ctx.measureText(ch).width);
+  const wordW = letterW.reduce((sum, w) => sum + w, 0) + track * (letters.length - 1);
+  const markH = 30;
+  const markW = monad ? (monad.width / monad.height) * markH : 0;
+  const gap = monad ? 12 : 0;
+  const rowTop = 88;
+  const rowLeft = edge - wordW - gap - markW;
+  if (monad) ctx.drawImage(monad, rowLeft, rowTop + 4, markW, markH);
+  ctx.textAlign = "left";
+  let cursor = rowLeft + markW + gap;
+  letters.forEach((ch, i) => {
+    ctx.fillText(ch, cursor, rowTop);
+    cursor += letterW[i] + track;
+  });
   return canvas;
 }
 
