@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const wordRef = useRef<HTMLSpanElement>(null);
   const monadRef = useRef<HTMLDivElement>(null);
   const phase = useRef<"hold" | "play" | "still" | "out">("hold");
   const [cover, setCover] = useState(true);
@@ -19,8 +20,11 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
 
   useEffect(() => {
     const video = videoRef.current;
-    const timer = window.setTimeout(() => {
-      if (phase.current !== "hold") return;
+    const word = wordRef.current;
+    let started = false;
+    const begin = () => {
+      if (started || phase.current !== "hold") return;
+      started = true;
       phase.current = "play";
       if (!video) {
         setCover(false);
@@ -52,14 +56,24 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
       };
       if (video.readyState >= 2) start();
       else video.addEventListener("canplay", start, { once: true });
-    }, 2000);
-    return () => window.clearTimeout(timer);
+    };
+    const onSweepEnd = (event: AnimationEvent) => {
+      if (event.animationName !== "word-sweep") return;
+      begin();
+    };
+    word?.addEventListener("animationend", onSweepEnd);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(begin, reduce ? 2000 : 6000);
+    return () => {
+      word?.removeEventListener("animationend", onSweepEnd);
+      window.clearTimeout(timer);
+    };
   }, []);
 
   return (
     <div className="monchel-entry" ref={root} onClick={finish}>
       <div className="monchel-intro-lockup">
-        <span className="monchel-wordmark">
+        <span className="monchel-wordmark" ref={wordRef}>
           <img src="/shellup-wordmark.png" alt="" />
         </span>
         <div className="monchel-intro-stage">
