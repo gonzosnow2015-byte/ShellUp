@@ -58,7 +58,9 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
 
   return (
     <div className="monchel-entry" ref={root} onClick={finish}>
-      <div className="monchel-intro-stage">
+      <div className="monchel-intro-lockup">
+        <img className="monchel-wordmark" src="/shellup-wordmark.png" alt="" />
+        <div className="monchel-intro-stage">
         <video
           ref={videoRef}
           className="monchel-intro-video"
@@ -79,6 +81,7 @@ export function MonchelEntry({ onReveal, onDone }: { onReveal: () => void; onDon
             Monad
           </span>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -1399,6 +1399,29 @@ textarea.control {
   to { opacity: 1; }
 }
 
+.monchel-intro-lockup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.monchel-wordmark {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .monchel-intro-lockup {
+    gap: clamp(18px, 2.4vw, 48px);
+  }
+
+  .monchel-wordmark {
+    display: block;
+    height: clamp(72px, 9vw, 112px);
+    width: auto;
+    flex: none;
+  }
+}
+
 .monchel-intro-stage {
   position: relative;
   width: clamp(180px, 34vw, 320px);
