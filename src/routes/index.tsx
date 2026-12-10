@@ -3285,20 +3285,20 @@ function Home() {
             <p className={shell.claimed ? "unlocked-line" : "unlocks-line"}>
               {shell.claimed ? "Unlocked" : "Unlocks"} - {formatWhen(shell.unlockTime)}
             </p>
-            {canClaim ? (
-              <button
-                type="button"
-                className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
-                disabled={busy}
-                onClick={() => void onNftHoldClaim(shell.id)}
-              >
-                Claim
-              </button>
-            ) : null}
-            {nftHoldFault?.id === shell.id ? <p className="mt-2 text-sm text-fg">{nftHoldFault.text}</p> : null}
           </div>
           {nftPic(shell.collection, shell.tokenId.toString(), "nft-shell-thumb")}
         </div>
+        {canClaim ? (
+          <button
+            type="button"
+            className={busy ? "btn btn-primary btn-block mt-3" : "btn btn-primary btn-block mt-3 btn-claim-ready"}
+            disabled={busy}
+            onClick={() => void onNftHoldClaim(shell.id)}
+          >
+            Claim
+          </button>
+        ) : null}
+        {nftHoldFault?.id === shell.id ? <p className="mt-2 text-sm text-fg">{nftHoldFault.text}</p> : null}
         <div className="shell-share-row">
           <button
             type="button"
