@@ -209,12 +209,12 @@ async function paintSharePlate(
   const titles = wrapCanvasLines(ctx, title || "Shell", max).slice(0, 3);
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   const unlocks = wrapCanvasLines(ctx, `${claimed ? "Unlocked" : "Unlocks"} ${when}`, max).slice(0, 2);
-  let y = 160;
+  let y = 114;
   ctx.fillStyle = "#F4F0EA";
   ctx.font = '600 68px "Outfit", ui-sans-serif, system-ui, sans-serif';
   for (const line of titles) {
     ctx.fillText(line, x, y);
-    y += 96;
+    y += 84;
   }
   const fillGold = (line: string, at: number) => {
     ctx.save();
@@ -227,15 +227,16 @@ async function paintSharePlate(
     ctx.fillText(line, x, at);
   };
   ctx.font = '600 40px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-  fillGold(kind, 92);
+  fillGold(kind, 52);
+  const dateStep = 50;
+  const dateBlock = unlocks.length * dateStep + 14 + 32;
+  const footerMin = dateBlock + 76 + 26 + 44 + 96;
   if (photo) {
-    y += 16;
+    y += 8;
     const amountSize = fitAmount(62);
     const amountStep = Math.max(64, Math.round(amountSize * 1.26));
-    const shelledStep = 86;
-    const tail = amountStep + shelledStep + unlocks.length * 56 + 28;
-    const room = 824 - y - tail;
-    const size = Math.max(168, Math.min(300, room));
+    const room = PLATE_H - footerMin - y - amountStep - 60;
+    const size = Math.max(160, Math.min(268, room));
     const radius = 28;
     ctx.save();
     ctx.beginPath();
@@ -264,38 +265,44 @@ async function paintSharePlate(
     ctx.lineWidth = 4;
     ctx.stroke();
     ctx.restore();
-    y += size + 20;
+    y += size + 16;
     ctx.font = `600 ${amountSize}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
     fillGold(amountText, y);
     y += amountStep - 6;
     ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
     fillGold("has been shelled up", y);
-    y += shelledStep;
+    y += 58;
   } else {
-    y += 36;
+    y += 12;
     const amountSize = fitAmount(88);
     ctx.font = `600 ${amountSize}px "Outfit", ui-sans-serif, system-ui, sans-serif`;
     fillGold(amountText, y);
     y += Math.round(amountSize * 1.05);
     ctx.font = '600 54px "Manrope", ui-sans-serif, system-ui, sans-serif';
     fillGold("has been shelled up", y);
-    y += 104;
+    y += 58;
   }
+  const spare = PLATE_H - 44 - y - dateBlock - 76 - 26;
+  const gap = Math.max(32, Math.min(120, Math.round(spare / 3)));
+  y += gap;
   ctx.fillStyle = "#9B93B0";
   ctx.font = '400 39px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   for (const line of unlocks) {
     ctx.fillText(line, x, y);
-    y += 56;
+    y += dateStep;
   }
+  y += 6;
   ctx.fillStyle = "#847C96";
   ctx.font = '400 32px "DM Sans", ui-sans-serif, system-ui, sans-serif';
   ctx.fillText(`#${id}`, x, y);
+  y += 32 + gap;
   ctx.fillStyle = "#888693";
   ctx.font = '400 76px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText("shellup.io", 57, 856);
+  ctx.fillText("shellup.io", 57, y);
+  y += 76 + gap;
   ctx.fillStyle = "#6A589E";
   ctx.font = '400 26px "DM Sans", ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText("by Monchel & Frens", 57, 932);
+  ctx.fillText("by Monchel & Frens", 57, y);
   const monad = await loadCanvasImage("/monad-logomark.png");
   const edge = PLATE_W - 56;
   ctx.textAlign = "right";
