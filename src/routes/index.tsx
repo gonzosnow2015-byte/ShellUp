@@ -146,27 +146,6 @@ async function paintSharePlate(
   const img = await loadPlate();
   if (img) {
     ctx.drawImage(img, 0, 0, PLATE_W, PLATE_H);
-    const x0 = 20;
-    const y0 = 900;
-    const bw = 280;
-    const bh = 100;
-    try {
-      const band = ctx.getImageData(x0, y0, bw, bh);
-      const above = ctx.getImageData(x0, y0 - 88, bw, bh);
-      const d = band.data;
-      const s = above.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const sum = d[i] + d[i + 1] + d[i + 2];
-        if (sum > 55 && d[i] > 40) {
-          d[i] = s[i];
-          d[i + 1] = s[i + 1];
-          d[i + 2] = s[i + 2];
-        }
-      }
-      ctx.putImageData(band, x0, y0);
-    } catch {
-      // Keep the baked line if the pixels cannot be read.
-    }
   } else {
     ctx.fillStyle = "#0E091C";
     ctx.fillRect(0, 0, PLATE_W, PLATE_H);
