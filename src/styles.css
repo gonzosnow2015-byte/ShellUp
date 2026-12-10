@@ -1404,27 +1404,37 @@ textarea.control {
   display: flex;
   align-items: center;
   justify-content: center;
+  max-width: 100%;
+  padding-inline: 0.65rem;
+  box-sizing: border-box;
 }
 
 .monchel-wordmark {
-  display: none;
+  display: block;
+  height: clamp(44px, 12vw, 56px);
+  width: auto;
+  flex: none;
+  margin-right: -16px;
+  position: relative;
+  z-index: 3;
 }
 
 @media (min-width: 768px) {
   .monchel-wordmark {
-    display: block;
     height: clamp(72px, 9vw, 112px);
-    width: auto;
-    flex: none;
     margin-right: clamp(-42px, -2.4vw, -24px);
-    position: relative;
-    z-index: 3;
   }
 }
 
 .monchel-intro-stage {
   position: relative;
-  width: clamp(180px, 34vw, 320px);
+  width: clamp(150px, 40vw, 188px);
+}
+
+@media (min-width: 768px) {
+  .monchel-intro-stage {
+    width: clamp(180px, 34vw, 320px);
+  }
 }
 
 .monchel-intro-video,
