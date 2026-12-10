@@ -1896,6 +1896,7 @@ export type NftDeal = {
   collected: boolean;
   cancelled: boolean;
   createdBlock?: number | null;
+  createdAt?: number | null;
   note: string;
 };
 
@@ -2540,6 +2541,7 @@ export type NftHoldRow = {
   claimed: boolean;
   claimedAt?: number | null;
   createdBlock?: number | null;
+  createdAt?: number | null;
   note: string;
 };
 

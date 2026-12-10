@@ -13,6 +13,7 @@ import {
   createDrip,
   currentAccount,
   currentChainId,
+  publicClient,
   dripClaim,
   DRIP_DURATION,
   createPot,
@@ -491,10 +492,13 @@ function arrivalAt(kind: string, id: number): number {
   return now;
 }
 
+function madeAt(row: { createdAt?: number | null }): number | null {
+  return typeof row.createdAt === "number" ? row.createdAt : null;
+}
+
 function byShellAge(dir: "new" | "old") {
   const newest = dir === "new";
-  // Created block is the only clock. Cards with no block stay below cards that have one,
-  // so an old undated card can never sit on top of a lock that just confirmed.
+  // Real create time only. A missing time stays below a card that has one.
   return (a: { at: number | null; key: string }, b: { at: number | null; key: string }) => {
     if (a.at != null && b.at != null && a.at !== b.at) return newest ? b.at - a.at : a.at - b.at;
     if (a.at == null && b.at != null) return 1;
@@ -1444,6 +1448,52 @@ function Home() {
   useEffect(() => saveBoard("pots", pots.slice(0, 400)), [pots]);
   useEffect(() => saveBoard("holds", nftHolds.slice(0, 400)), [nftHolds]);
   useEffect(() => saveBoard("deals", nftDeals.slice(0, 400)), [nftDeals]);
+  const blockAsked = useRef(new Set<string>());
+  useEffect(() => {
+    const pending: { kind: "hold" | "deal"; id: number; block: number }[] = [];
+    for (const row of nftHolds) {
+      const key = `hold:${row.id}`;
+      if (row.createdAt == null && typeof row.createdBlock === "number" && !blockAsked.current.has(key)) pending.push({ kind: "hold", id: row.id, block: row.createdBlock });
+    }
+    for (const row of nftDeals) {
+      const key = `deal:${row.id}`;
+      if (row.createdAt == null && typeof row.createdBlock === "number" && !blockAsked.current.has(key)) pending.push({ kind: "deal", id: row.id, block: row.createdBlock });
+    }
+    if (!pending.length) return;
+    for (const item of pending) blockAsked.current.add(`${item.kind}:${item.id}`);
+    let cancel = false;
+    void (async () => {
+      const times = new Map<number, number>();
+      await Promise.all(
+        [...new Set(pending.map((item) => item.block))].map(async (bn) => {
+          try {
+            const block = await publicClient.getBlock({ blockNumber: BigInt(bn) });
+            times.set(bn, Number(block.timestamp));
+          } catch {
+            // Leave that card undated rather than invent a time.
+          }
+        }),
+      );
+      if (cancel) return;
+      setNftHolds((prev) =>
+        prev.map((row) => {
+          if (row.createdAt != null || typeof row.createdBlock !== "number") return row;
+          const at = times.get(row.createdBlock);
+          return at == null ? row : { ...row, createdAt: at };
+        }),
+      );
+      setNftDeals((prev) =>
+        prev.map((row) => {
+          if (row.createdAt != null || typeof row.createdBlock !== "number") return row;
+          const at = times.get(row.createdBlock);
+          return at == null ? row : { ...row, createdAt: at };
+        }),
+      );
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [nftHolds, nftDeals]);
   useEffect(
     () => saveBoard("owners", Object.entries(sealOwners).map(([id, owner]) => ({ id: Number(id), owner }))),
     [sealOwners],
@@ -2059,7 +2109,13 @@ function Home() {
         onStatus: setStatus,
       });
       const rows = await readDripBoxes(undefined, { newest: 12 });
-      const stamped = rows.map((box) => (known.has(dripKey(box)) ? box : { ...box, createdBlock: block }));
+      const born = Math.floor(Date.now() / 1000);
+      const createdId = rows
+        .filter((box) => !known.has(dripKey(box)) && box.sender.toLowerCase() === signer.toLowerCase())
+        .sort((a, b) => b.id - a.id)[0];
+      const stamped = rows.map((box) =>
+        createdId && dripKey(box) === dripKey(createdId) ? { ...box, createdBlock: block, createdAt: box.createdAt ?? born } : box,
+      );
       setDrips((prev) => lockDrips(prev, stamped));
       if (title) {
         const created = stamped
@@ -2256,7 +2312,13 @@ function Home() {
       });
       setNftDeals((prev) => {
         const known = new Set(prev.map((deal) => deal.id));
-        const stamped = block == null ? rows : rows.map((deal) => (known.has(deal.id) ? deal : { ...deal, createdBlock: block }));
+        const newest = rows.filter((deal) => !known.has(deal.id)).sort((a, b) => b.id - a.id)[0];
+        const stamped =
+          block == null || !newest
+            ? rows
+            : rows.map((deal) =>
+                deal.id === newest.id ? { ...deal, createdBlock: block, createdAt: deal.createdAt ?? Math.floor(Date.now() / 1000) } : deal,
+              );
         return keepDeals(prev, stamped);
       });
       setSealOwners((prev) => ({ ...prev, ...owners }));
@@ -2386,9 +2448,12 @@ function Home() {
       const holdRows = await readNftHolds();
       setNftHolds((prev) => {
         const known = new Set(prev.map((row) => row.id));
+        const newest = holdRows.filter((row) => !known.has(row.id)).sort((a, b) => b.id - a.id)[0];
         return lockById(
           prev,
-          holdRows.map((row) => (known.has(row.id) ? row : { ...row, createdBlock: block })),
+          newest
+            ? holdRows.map((row) => (row.id === newest.id ? { ...row, createdBlock: block, createdAt: Math.floor(Date.now() / 1000) } : row))
+            : holdRows,
         );
       });
     } catch (err) {
@@ -2706,7 +2771,7 @@ function Home() {
     ...(boardSort === "claim"
       ? []
       : boardPots.map((box) => ({
-          at: box.createdBlock ?? null,
+          at: box.start > 1_000_000_000 ? box.start : null,
           key: `pot:${box.home}:${box.id}`,
           when: box.end,
           id: box.id,
@@ -2716,7 +2781,7 @@ function Home() {
     ...(boardSort === "claim"
       ? []
       : boardDrip.map((box) => ({
-          at: boardTab === "claimed" ? (box.claimedAt ?? box.createdBlock ?? null) : (box.createdBlock ?? null),
+          at: boardTab === "claimed" ? (box.claimedAt ?? madeAt(box)) : madeAt(box),
           key: `drip:${box.home}:${box.id}`,
           when: box.ends,
           id: box.id,
@@ -2724,7 +2789,7 @@ function Home() {
           box,
         }))),
     ...boardQuiet.map((box) => ({
-      at: boardTab === "claimed" ? (box.claimedAt ?? box.createdBlock ?? null) : (box.createdBlock ?? null),
+      at: boardTab === "claimed" ? (box.claimedAt ?? madeAt(box)) : madeAt(box),
       key: `quiet:${box.id}`,
       when: box.claimableAt,
       id: box.id,
@@ -2732,7 +2797,7 @@ function Home() {
       box,
     })),
     ...boardShells.map((shell) => ({
-      at: boardTab === "claimed" ? (shell.claimedAt ?? shell.createdBlock ?? null) : (shell.createdBlock ?? null),
+      at: boardTab === "claimed" ? (shell.claimedAt ?? madeAt(shell)) : madeAt(shell),
       key: `shell:${shell.id}`,
       when: shell.unlockTime,
       id: shell.id,
@@ -2740,7 +2805,7 @@ function Home() {
       shell,
     })),
     ...boardNft.map((shell) => ({
-      at: boardTab === "claimed" ? (shell.claimedAt ?? shell.createdBlock ?? null) : (shell.createdBlock ?? null),
+      at: boardTab === "claimed" ? (shell.claimedAt ?? madeAt(shell)) : madeAt(shell),
       key: `nft:${shell.id}`,
       when: shell.unlockTime,
       id: shell.id,
@@ -2748,7 +2813,7 @@ function Home() {
       nft: shell,
     })),
     ...boardEscrow.map((deal) => ({
-      at: deal.createdBlock ?? null,
+      at: madeAt(deal),
       key: `deal:${deal.id}`,
       when: deal.deadline,
       id: deal.id,
@@ -2816,9 +2881,9 @@ function Home() {
     return true;
   });
   const communityCards = [
-    ...communityShown.map((shell) => ({ at: shell.createdBlock ?? null, key: `shell:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell })),
-    ...communityNft.map((shell) => ({ at: shell.createdBlock ?? null, key: `nft:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "nft" as const, nft: shell })),
-    ...communityDeals.map((deal) => ({ at: deal.createdBlock ?? null, key: `deal:${deal.id}`, when: deal.deadline, id: deal.id, card: "deal" as const, deal })),
+    ...communityShown.map((shell) => ({ at: madeAt(shell), key: `shell:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "shell" as const, shell })),
+    ...communityNft.map((shell) => ({ at: madeAt(shell), key: `nft:${shell.id}`, when: shell.unlockTime, id: shell.id, card: "nft" as const, nft: shell })),
+    ...communityDeals.map((deal) => ({ at: madeAt(deal), key: `deal:${deal.id}`, when: deal.deadline, id: deal.id, card: "deal" as const, deal })),
   ].sort(
       communitySort === "claim"
         ? (a, b) => a.when - b.when || a.id - b.id
