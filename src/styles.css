@@ -1421,7 +1421,7 @@ textarea.control {
 
 @media (min-width: 768px) {
   .monchel-wordmark {
-    height: clamp(72px, 9vw, 112px);
+    height: clamp(44px, 12vw, 56px);
     margin-right: clamp(-42px, -2.4vw, -24px);
   }
 }
