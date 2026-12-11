@@ -86,6 +86,23 @@ contract MonchelNftHold {
         return this.onERC721Received.selector;
     }
 
+    /// @notice LilStars sends an ERC-1155 reward with the NFT. Accept it. Do not open a shell.
+    function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {
+        return this.onERC1155Received.selector;
+    }
+
+    function onERC1155BatchReceived(address, address, uint256[] calldata, uint256[] calldata, bytes calldata)
+        external
+        pure
+        returns (bytes4)
+    {
+        return this.onERC1155BatchReceived.selector;
+    }
+
+    function supportsInterface(bytes4 id) external pure returns (bool) {
+        return id == 0x01ffc9a7 || id == 0x150b7a02 || id == 0x4e2312e0;
+    }
+
     /// @notice Recipient claims after unlockTime. Marked claimed before the NFT moves.
     function claim(uint256 id) external nonReentrant {
         require(id < shells.length, "id");
