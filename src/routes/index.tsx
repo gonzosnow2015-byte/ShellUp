@@ -1268,10 +1268,6 @@ function Home() {
   }, [nftHolds, nftDeals, account, sealOwners, nftRecords, picPulse]);
 
   useEffect(() => {
-    if (!account) {
-      setNftListReading(false);
-      return;
-    }
     let cancel = false;
     let settled = false;
     setNftListReading(true);
@@ -1305,10 +1301,6 @@ function Home() {
   }, [account]);
 
   useEffect(() => {
-    if (!account) {
-      setDealListReading(false);
-      return;
-    }
     let cancel = false;
     let settled = false;
     setDealListReading(true);
