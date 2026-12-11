@@ -40,6 +40,49 @@ const tokenUriAbi = [
   },
 ] as const;
 
+const metadataIdAbi = [
+  {
+    type: "function",
+    name: "metadataId",
+    stateMutability: "view",
+    inputs: [{ name: "tokenId", type: "uint256" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+] as const;
+
+function nameNumber(name: string): string {
+  return name.match(/#(\d+)/)?.[1] || "";
+}
+
+async function pictureIds(items: { collection: `0x${string}`; tokenId: string }[]): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (let i = 0; i < items.length; i += 40) {
+    const chunk = items.slice(i, i + 40);
+    let rows: { status: string; result?: bigint }[] = [];
+    try {
+      rows = await publicClient.multicall({
+        allowFailure: true,
+        contracts: chunk.map((item) => ({
+          address: item.collection,
+          abi: metadataIdAbi,
+          functionName: "metadataId" as const,
+          args: [BigInt(item.tokenId)] as const,
+        })),
+      });
+    } catch {
+      continue;
+    }
+    chunk.forEach((item, index) => {
+      const row = rows[index];
+      if (row?.status !== "success" || row.result === undefined) return;
+      const text = row.result.toString();
+      if (text === "0") return;
+      found.set(`${item.collection.toLowerCase()}:${item.tokenId}`, text);
+    });
+  }
+  return found;
+}
+
 function ipfsPath(uri: string): string | null {
   const raw = uri.trim();
   if (raw.startsWith("ipfs://ipfs/")) return raw.slice("ipfs://ipfs/".length);
@@ -252,6 +295,15 @@ export const listWalletNfts = createServerFn({ method: "POST" })
       const uri = uris.get(`${item.collection.toLowerCase()}:${item.tokenId}`) || "";
       if ((uri && uri !== item.staleUri) || looksHidden(item.image) || item.collection.toLowerCase() === "0xc96d31f8626c6d03fae5dcd3d61e3fb9f4a73763") item.pendingArt = true;
     }
+    try {
+      const pics = await pictureIds(held);
+      for (const item of held) {
+        const mapped = pics.get(`${item.collection.toLowerCase()}:${item.tokenId}`);
+        item.picture = nameNumber(item.name) || mapped || item.tokenId;
+      }
+    } catch {
+      // The token id stays on the card until the picture number can be read.
+    }
     held.sort((a, b) => a.name.localeCompare(b.name) || (BigInt(a.tokenId) < BigInt(b.tokenId) ? -1 : 1));
     return held.map(({ staleUri: _stale, ...nft }) => nft);
   });
@@ -281,9 +333,22 @@ export const revealNftImages = createServerFn({ method: "POST" })
       uris = new Map();
     }
     const rows = await Promise.all(data.items.map((item) => artFor(item, uris)));
+    let pics = new Map<string, string>();
+    try {
+      pics = await pictureIds(data.items);
+    } catch {
+      pics = new Map();
+    }
     return rows.filter((row) => row.image).map((row) => {
       const item = data.items.find((entry) => `${entry.collection.toLowerCase()}:${entry.tokenId}` === row.key);
-      return { collection: item?.collection ?? data.items[0].collection, tokenId: item?.tokenId ?? "", name: row.name, image: row.image };
+      const tokenId = item?.tokenId ?? "";
+      return {
+        collection: item?.collection ?? data.items[0].collection,
+        tokenId,
+        name: row.name,
+        image: row.image,
+        picture: nameNumber(row.name) || pics.get(row.key) || tokenId,
+      };
     });
   });
 
@@ -312,7 +377,16 @@ export const nftCardImages = createServerFn({ method: "POST" })
       uris = new Map();
     }
     const pending = await Promise.all(data.items.map((item) => artFor(item, uris)));
-    return pending;
+    let pics = new Map<string, string>();
+    try {
+      pics = await pictureIds(data.items);
+    } catch {
+      pics = new Map();
+    }
+    return pending.map((row) => {
+      const tokenId = row.key.split(":").slice(1).join(":");
+      return { ...row, picture: nameNumber(row.name) || pics.get(row.key) || tokenId };
+    });
   });
 
 function pictureNumbers(name: string): number[] {

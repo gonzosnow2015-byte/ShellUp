@@ -717,6 +717,7 @@ function Home() {
   const tokenAsked = useRef(new Set<string>());
   const [picPulse, setPicPulse] = useState(0);
   const [nftNames, setNftNames] = useState<Record<string, string>>({});
+  const [nftNums, setNftNums] = useState<Record<string, string>>({});
   const [nftHoldFault, setNftHoldFault] = useState<{ id: number; text: string } | null>(null);
   const [nftAmount, setNftAmount] = useState("");
   const [nftCollection, setNftCollection] = useState("");
@@ -1130,7 +1131,7 @@ function Home() {
                   return text.includes("unreveal") || text.includes("prereveal") || text.includes("pre-reveal") || text.includes("bafybeiegjcwkjcsxcl2ergs5uk72gby44ljmzn4xoi4mewxywu722mquey");
                 };
                 if (hidden(found.image) && nft.image && !hidden(nft.image)) return { ...nft, pendingArt: false };
-                return { ...nft, image: found.image, pendingArt: false };
+                return { ...nft, image: found.image, picture: found.picture || nft.picture, pendingArt: false };
               }),
             );
             setNftPick((current) => {
@@ -1234,6 +1235,11 @@ function Home() {
           setNftNames((prev) => {
             const next = { ...prev };
             for (const row of rows) if (row.name) next[row.key] = row.name;
+            return next;
+          });
+          setNftNums((prev) => {
+            const next = { ...prev };
+            for (const row of rows) if (row.picture) next[row.key] = row.picture;
             return next;
           });
           for (const item of chunk) {
@@ -3400,6 +3406,19 @@ function Home() {
     );
   }
 
+  function nftShownNumber(collection: string, tokenId: string): string {
+    const key = `${collection.toLowerCase()}:${tokenId}`;
+    const marked = (nftNames[key] || "").match(/#(\d+)/);
+    if (marked) return marked[1];
+    return nftNums[key] || tokenId;
+  }
+
+  function nftLabel(collection: string, tokenId: string, name: string): string {
+    const marked = name.match(/#(\d+)/);
+    if (marked) return name;
+    return `${name} #${nftShownNumber(collection, tokenId)}`;
+  }
+
   function nftPic(collection: string, tokenId: string, className = "nft-shell-img") {
     const key = `${collection.toLowerCase()}:${tokenId}`;
     const src = nftPics[key];
@@ -3431,7 +3450,8 @@ function Home() {
     const isRecipient = me !== "" && shell.recipient.toLowerCase() === me;
     const locked = isRecipient && !shell.claimed && now < shell.unlockTime * 1000;
     const canClaim = isRecipient && !shell.claimed && !locked;
-    const title = `${shell.name} #${shell.tokenId.toString()}`;
+    const num = nftShownNumber(shell.collection, shell.tokenId.toString());
+    const title = `${shell.name} #${num}`;
     const kind = shell.sender.toLowerCase() === shell.recipient.toLowerCase() ? "Hold" : "Hold - For a fren";
     const lockLine = `${title} locked until ${formatWhen(shell.unlockTime)}.`;
     const shellUrl = "https://www.shellup.io";
@@ -3455,7 +3475,7 @@ function Home() {
               {shell.sender.toLowerCase() === shell.recipient.toLowerCase() ? "Hold 💎" : "Fren hold 💎"}
             </p>
             <p className="note shell-title text-lg font-medium">
-              {shell.name} #{shell.tokenId.toString()}
+              {shell.name} #{nftShownNumber(shell.collection, shell.tokenId.toString())}
             </p>
             {noteText ? <p className="shell-note">{noteText}</p> : null}
             <p className="addr mt-1 text-sm text-muted">From {shortAddr(shell.sender)}</p>
@@ -3539,7 +3559,7 @@ function Home() {
             onClick={() => {
               void (async () => {
                 const inline = picture.startsWith("data:") ? picture : picture ? await nftPictureData({ data: { url: picture } }).catch(() => "") : "";
-                const canvas = await paintNftSharePlate(kind, shell.name || title, `#${shell.tokenId.toString()}`, formatWhen(shell.unlockTime), shell.claimed, shell.id, inline);
+                const canvas = await paintNftSharePlate(kind, shell.name || title, `#${nftShownNumber(shell.collection, shell.tokenId.toString())}`, formatWhen(shell.unlockTime), shell.claimed, shell.id, inline);
                 setSharePic({ id: `nft-${shell.id}`, url: canvas.toDataURL("image/png") });
               })();
             }}
@@ -3559,7 +3579,7 @@ function Home() {
     const soldByMe = me !== "" && nftRecords.some((record) => record.id === deal.id && record.seller === me);
     const open = !deal.sold && !deal.cancelled;
     const key = `${deal.collection.toLowerCase()}:${deal.sealId.toString()}`;
-    const title = nftNames[key] || `#${deal.sealId.toString()}`;
+    const title = nftLabel(deal.collection, deal.sealId.toString(), nftNames[key] || "NFT");
     return (
       <article className="shell" key={`deal-${deal.id}`}>
         {deal.cancelled ? <p className="claimed-stamp">CANCELLED</p> : null}
