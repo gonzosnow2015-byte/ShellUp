@@ -377,15 +377,37 @@ export const nftCardImages = createServerFn({ method: "POST" })
       uris = new Map();
     }
     const pending = await Promise.all(data.items.map((item) => artFor(item, uris)));
+    return pending.map((row) => ({ ...row, picture: nameNumber(row.name) }));
+  });
+
+export const nftPictureNumbers = createServerFn({ method: "POST" })
+  .inputValidator((input: { items: { collection: string; tokenId: string }[] }) => {
+    const seen = new Set<string>();
+    const items: { collection: `0x${string}`; tokenId: string }[] = [];
+    for (const item of input.items ?? []) {
+      const tokenId = tokenIdOf(String(item.tokenId ?? ""));
+      const raw = String(item.collection ?? "").trim();
+      if (!tokenId || !isAddress(raw)) continue;
+      const collection = getAddress(raw);
+      const key = `${collection.toLowerCase()}:${tokenId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({ collection, tokenId });
+      if (items.length >= 40) break;
+    }
+    return { items };
+  })
+  .handler(async ({ data }) => {
     let pics = new Map<string, string>();
     try {
       pics = await pictureIds(data.items);
     } catch {
       pics = new Map();
     }
-    return pending.map((row) => {
-      const tokenId = row.key.split(":").slice(1).join(":");
-      return { ...row, picture: nameNumber(row.name) || pics.get(row.key) || tokenId };
+    return data.items.flatMap((item) => {
+      const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
+      const picture = pics.get(key);
+      return picture && picture !== item.tokenId ? [{ key, picture }] : [];
     });
   });
 

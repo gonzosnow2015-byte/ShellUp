@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { MonchelEntry } from "@/monchel-entry";
-import { listWalletNfts, nftCardImages, nftPictureData, resolveNftOffer, revealNftImages, type WalletNft } from "@/lib/wallet-nfts";
+import { listWalletNfts, nftCardImages, nftPictureData, nftPictureNumbers, resolveNftOffer, revealNftImages, type WalletNft } from "@/lib/wallet-nfts";
 import { useEffect, useRef, useState } from "react";
 import { loadBoard, saveBoard, singleFlight, upsertRows } from "@/lib/board-store";
 import { tokenImages } from "@/lib/token-image";
@@ -1242,6 +1242,25 @@ function Home() {
             for (const row of rows) if (row.picture) next[row.key] = row.picture;
             return next;
           });
+          const needNumber = chunk.filter((item) => {
+            const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
+            const row = rows.find((entry) => entry.key === key);
+            return Boolean(row?.image) && !row?.picture;
+          });
+          if (needNumber.length) {
+            void nftPictureNumbers({ data: { items: needNumber } })
+              .then((nums) => {
+                if (cancel || !nums.length) return;
+                setNftNums((prev) => {
+                  const next = { ...prev };
+                  for (const row of nums) next[row.key] = row.picture;
+                  return next;
+                });
+              })
+              .catch(() => {
+                // The token id stays on the card if the picture number cannot be read.
+              });
+          }
           for (const item of chunk) {
             const key = `${item.collection.toLowerCase()}:${item.tokenId}`;
             nftPicFlight.current.delete(key);
