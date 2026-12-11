@@ -1360,13 +1360,27 @@ textarea.control {
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 767px) {
+  .brand-lockup {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    width: fit-content;
+    max-width: 100%;
+  }
+
   .brand-title {
-    font-size: 3.65rem;
+    font-size: 3.4375rem;
   }
 
   .monchel {
-    height: 3.4rem;
+    position: static;
+    right: auto;
+    top: auto;
+    transform: none;
+    height: 3.2rem;
+    flex: none;
     filter: drop-shadow(0 0 14px rgba(236, 186, 70, 0.75));
   }
 }
