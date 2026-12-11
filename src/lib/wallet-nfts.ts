@@ -472,7 +472,7 @@ export const nftPictureData = createServerFn({ method: "POST" })
     const type = res.headers.get("content-type") ?? "image/png";
     if (!type.startsWith("image/")) return "";
     const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength > 1_800_000) return "";
+    if (bytes.byteLength > 8_000_000) return "";
     return `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
   });
 
