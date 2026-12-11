@@ -1383,6 +1383,10 @@ textarea.control {
     flex: none;
     filter: drop-shadow(0 0 14px rgba(236, 186, 70, 0.75));
   }
+
+  .slogan {
+    font-size: 1rem;
+  }
 }
 
 @media (min-width: 768px) {
